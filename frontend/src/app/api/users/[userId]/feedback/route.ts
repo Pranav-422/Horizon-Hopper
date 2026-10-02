@@ -7,5 +7,5 @@ export async function POST(
   context: { params: Promise<{ userId: string }> },
 ) {
   const { userId } = await context.params;
-  return proxyJson(request, `/api/users/${userId}/feedback`);
+  return proxyJson(request, `/api/users/${encodeURIComponent(userId)}/feedback`);
 }

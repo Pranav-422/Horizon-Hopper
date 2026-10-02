@@ -1,11 +1,11 @@
-"""Memory agent — now backed by SQLite instead of flat JSON.
+"""Memory agent — backed by SQLite.
 
 Public interface is unchanged so the rest of the codebase
 (orchestrator, routes, formatter) continues to work.
 """
 
+import logging
 import re
-from datetime import datetime
 
 from app.db.database import (
     authenticate_user,
@@ -13,17 +13,20 @@ from app.db.database import (
     get_user_memory,
     save_user_memory,
     add_trip,
-    save_feedback as _db_save_feedback,
 )
 
+logger = logging.getLogger("horizon_hopper")
 
-# ── Keyword extractors (unchanged) ───────────────────────────
+
+# ── Keyword extractors ───────────────────────────────────────
+# Matched on whole words (see _has_word) so "business" doesn't hit "bus"
+# and "non-veg" doesn't hit "veg". More specific keys come first.
 
 _TRANSPORT_KEYWORDS = {
     "metro": "Metro",
-    "bus": "MTC Bus",
-    "train": "Train",
     "mrts": "MRTS",
+    "bus": "Bus",
+    "train": "Train",
     "auto": "Auto",
     "cab": "Cab",
     "ola": "Cab",
@@ -33,52 +36,55 @@ _TRANSPORT_KEYWORDS = {
     "walk": "Walking",
 }
 _FOOD_KEYWORDS = {
-    "veg": "Vegetarian",
-    "vegetarian": "Vegetarian",
     "non-veg": "Non-Vegetarian",
+    "non veg": "Non-Vegetarian",
     "nonveg": "Non-Vegetarian",
+    "non-vegetarian": "Non-Vegetarian",
     "vegan": "Vegan",
     "jain": "Jain",
+    "veg": "Vegetarian",
+    "vegetarian": "Vegetarian",
 }
 _STAY_KEYWORDS = {
-    "hotel": "Hotel",
     "hostel": "Hostel",
     "lodge": "Lodge",
     "guest house": "Guest House",
-    "oyo": "Budget Hotel",
     "resort": "Resort",
-    "budget": "Budget Hotel",
     "luxury": "Luxury Hotel",
+    "oyo": "Budget Hotel",
+    "budget hotel": "Budget Hotel",
+    "cheap": "Budget Hotel",
+    "hotel": "Hotel",
 }
 _AVOID_KEYWORDS = ["highway", "traffic", "toll", "peak", "crowd", "noise"]
 
 
-def _extract_preferences(text: str) -> dict:
-    lower = text.lower()
-    result = {
-        "preferred_transport": None,
-        "food_preference": None,
-        "avoid": [],
-        "budget_range": None,
-        "accommodation_type": None,
+def _has_word(text: str, keyword: str) -> bool:
+    return re.search(rf"(?<![\w-]){re.escape(keyword)}s?(?![\w-])", text) is not None
+
+
+def _first_match(text: str, table: dict[str, str]) -> str | None:
+    for keyword, value in table.items():
+        if _has_word(text, keyword):
+            return value
+    return None
+
+
+def _extract_preferences(preferences: str, budget: str = "") -> dict:
+    """Extract stable preferences from the user's own free text.
+
+    Only `preferences` (and the explicit `budget` field) are inspected — not the
+    generated trip summary, which contains words like "Budget:" and times.
+    """
+    lower = (preferences or "").lower()
+    budget_match = re.search(r"\d[\d,]*(?:\s*[-–]\s*\d[\d,]*)?", budget or "")
+    return {
+        "preferred_transport": _first_match(lower, _TRANSPORT_KEYWORDS),
+        "food_preference": _first_match(lower, _FOOD_KEYWORDS),
+        "accommodation_type": _first_match(lower, _STAY_KEYWORDS),
+        "avoid": [k for k in _AVOID_KEYWORDS if _has_word(lower, k)],
+        "budget_range": budget_match.group(0).replace(" ", "") if budget_match else None,
     }
-    for keyword, value in _TRANSPORT_KEYWORDS.items():
-        if keyword in lower:
-            result["preferred_transport"] = value
-            break
-    for keyword, value in _FOOD_KEYWORDS.items():
-        if keyword in lower:
-            result["food_preference"] = value
-            break
-    for keyword, value in _STAY_KEYWORDS.items():
-        if keyword in lower:
-            result["accommodation_type"] = value
-            break
-    result["avoid"] = [keyword for keyword in _AVOID_KEYWORDS if keyword in lower]
-    budget_match = re.search(r"(?:rs\.?|inr)?\s*\d+(?:\s*[-–]\s*\d+)?", text, re.IGNORECASE)
-    if budget_match:
-        result["budget_range"] = budget_match.group(0).strip()
-    return result
 
 
 # ── Public API (same signatures as before) ────────────────────
@@ -94,24 +100,35 @@ def get_all_users():
     return _db_get_all_users()
 
 
-def load_user_memory(user_id: str) -> dict:
-    user_id = (user_id or "guest").lower()
-    return get_user_memory(user_id)
+def load_user_memory(user_id: str | None) -> dict:
+    return get_user_memory((user_id or "guest").lower())
 
 
 def save_user_memory_wrapper(user_id: str, memory: dict):
-    user_id = (user_id or "guest").lower()
-    save_user_memory(user_id, memory)
+    save_user_memory((user_id or "guest").lower(), memory)
 
 
 # Aliases for backward compat
 load_memory = load_user_memory
 
 
-def update_memory(user_input: str, preferences: str, intent: str, user_id: str = "guest") -> dict:
+def update_memory(
+    trip_summary: str,
+    preferences: str,
+    intent: str,
+    user_id: str | None,
+    budget: str = "",
+    destination: str = "",
+) -> dict:
+    """Merge newly stated preferences into memory and record the trip.
+
+    Guests (user_id None) get an empty memory and nothing is persisted.
+    """
+    if not user_id:
+        return load_user_memory(None)
+    user_id = user_id.lower()
     try:
-        user_id = (user_id or "guest").lower()
-        new = _extract_preferences(f"{user_input} {preferences}")
+        new = _extract_preferences(preferences, budget)
         existing = get_user_memory(user_id)
 
         for key in ["preferred_transport", "food_preference", "budget_range", "accommodation_type"]:
@@ -120,14 +137,8 @@ def update_memory(user_input: str, preferences: str, intent: str, user_id: str =
         if new.get("avoid"):
             existing["avoid"] = sorted(set(existing.get("avoid", []) + new["avoid"]))
 
-        # Save memory preferences
         save_user_memory(user_id, existing)
-
-        # Record the trip separately
-        add_trip(user_id, intent, user_input[:80])
-
-        # Re-read to include the new trip
-        return get_user_memory(user_id)
-    except Exception as exc:
-        print(f"Memory error: {exc}")
-        return get_user_memory(user_id)
+        add_trip(user_id, intent, trip_summary[:120], destination)
+    except Exception:
+        logger.exception("Failed to update memory for %s", user_id)
+    return get_user_memory(user_id)

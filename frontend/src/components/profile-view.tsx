@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { MemorySummary } from "@/lib/types";
-import { clearSession, readSession } from "@/lib/session";
+import { apiFetch, clearSession, readSession } from "@/lib/session";
 import { SharedHeader } from "@/components/shared-header";
 
 const PROFILE_IMG =
@@ -29,8 +29,8 @@ export function ProfileView() {
   useEffect(() => {
     if (!mounted) return;
     if (!session) { router.replace("/"); return; }
-    fetch(`/api/users/${session.user.id}/memory`)
-      .then((r) => r.json())
+    apiFetch(`/api/users/${encodeURIComponent(session.user.id)}/memory`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((d) => {
         const mem = d?.preferred_transport !== undefined ? d : d?.memory ?? session.user.memory;
         setMemory(mem);
@@ -222,13 +222,13 @@ export function ProfileView() {
               </div>
               
               <div>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 8 }}>Email</label>
-                <input type="email" defaultValue={user.email} style={S.input} disabled />
+                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 8 }}>Username</label>
+                <input type="text" defaultValue={user.id} style={S.input} disabled />
               </div>
 
               <div>
                 <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 8 }}>Preferred Transport</label>
-                <select defaultValue={memory?.preferred_transport} style={S.input}>
+                <select defaultValue={memory?.preferred_transport ?? undefined} style={S.input}>
                   <option value="Train">Train</option>
                   <option value="Flight">Flight</option>
                   <option value="Bus">Bus</option>
@@ -238,7 +238,7 @@ export function ProfileView() {
 
               <div>
                 <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 8 }}>Food Preference</label>
-                <select defaultValue={memory?.food_preference} style={S.input}>
+                <select defaultValue={memory?.food_preference ?? undefined} style={S.input}>
                   <option value="Vegetarian">Vegetarian</option>
                   <option value="Non-Vegetarian">Non-Vegetarian</option>
                   <option value="Vegan">Vegan</option>

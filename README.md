@@ -44,7 +44,9 @@ The system covers **18 cities across Tamil Nadu** with CSV-driven datasets for r
 ### 🔐 Infrastructure
 - **SQLite Database** — WAL-mode with `users`, `memory`, and `trips` tables (auto-migrated from legacy JSON)
 - **JWT Authentication** — Signed tokens with 24-hour expiry, forwarded through the Next.js proxy layer
-- **bcrypt Password Hashing** — Secure credential storage with legacy plain-text fallback for migration
+- **bcrypt Password Hashing** — Secure credential storage (no plain-text fallback)
+- **Access Control** — Users can only read/write their own memory; guests can plan but nothing is stored
+- **Rate Limiting & Validation** — Per-IP limits on login/planning, length-bounded inputs, unknown places rejected
 - **Global Error Handling** — Structured logging and clean JSON error responses (no stack trace leaks)
 - **Centralized Config** — `pydantic-settings` with `.env` auto-loading
 
@@ -154,7 +156,7 @@ horizon-hopper/
 
 ### Prerequisites
 - Python 3.12+
-- Node.js 18+
+- Node.js 20+
 - [Groq API Key](https://console.groq.com) (free tier available)
 
 ### 1. Clone the repository
@@ -173,31 +175,35 @@ python -m venv .venv
 # macOS/Linux
 source .venv/bin/activate
 
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
-Create a `.env` file in the `backend/` directory:
-```env
-GROQ_API_KEY=your_groq_api_key_here
-JWT_SECRET=your-secret-key-change-this
-```
-
-Start the backend:
+Copy `backend/.env.example` to `backend/.env` and fill in `GROQ_API_KEY`
+(optional — without it the agents use rule-based fallbacks) and `JWT_SECRET`:
 ```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"   # → JWT_SECRET
+```
+
+Create the demo users, then start the backend:
+```bash
+python scripts/seed_demo_users.py
 uvicorn main:app --reload
+pytest -q            # run the test suite (uses its own temp database)
 ```
 > Backend runs on `http://localhost:8000`
 
 ### 3. Frontend Setup
 ```bash
 cd frontend
+cp .env.example .env.local
 npm install
 npm run dev
 ```
 > Frontend runs on `http://localhost:3000`
 
 ### 4. Login
-Use any of the pre-seeded accounts:
+Use any of the demo accounts created by `scripts/seed_demo_users.py`
+(public demo passwords — override with `DEMO_PASSWORD_<ID>` or set `DEMO_MODE=false` in production):
 
 | Username | Password | Profile |
 |----------|----------|---------|
@@ -223,13 +229,34 @@ Use any of the pre-seeded accounts:
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/api/auth/login` | Authenticate & receive JWT token |
-| `GET` | `/api/users` | List all user profiles |
-| `GET` | `/api/users/{id}/memory` | Get user memory & preferences |
-| `POST` | `/api/users/{id}/feedback` | Save trip feedback |
-| `POST` | `/api/trips/plan` | Generate a full travel plan |
-| `POST` | `/api/trips/refine` | Refine a specific section with feedback |
+| `GET` | `/api/auth/me` | Current user (🔒) |
+| `GET` | `/api/users` | Demo-profile picker (id/name/avatar only; empty when `DEMO_MODE=false`) |
+| `GET` | `/api/users/{id}/memory` | Get user memory & preferences (🔒 own user only) |
+| `POST` | `/api/users/{id}/feedback` | Save trip feedback (🔒 own user only) |
+| `POST` | `/api/trips/plan` | Generate a full travel plan (guest or 🔒; rate-limited) |
+| `POST` | `/api/trips/refine` | Refine a specific section with feedback (guest or 🔒; rate-limited) |
+| `GET` | `/healthz` | Readiness probe (checks the database) |
 
-All endpoints accept `Authorization: Bearer <token>` headers.
+🔒 = requires `Authorization: Bearer <token>`. The user is always taken from the
+token, never from the request body.
+
+---
+
+## 🚢 Deployment
+
+```bash
+# 1. backend/.env with ENV=production, a random JWT_SECRET, CORS_ORIGINS=https://your-domain
+docker compose up --build -d
+# 2. optional demo accounts
+docker compose exec backend python scripts/seed_demo_users.py
+```
+
+- `ENV=production` refuses to start with a default/short `JWT_SECRET` or wildcard CORS, and hides `/docs`.
+- SQLite lives on the `hh-data` volume (`DB_PATH=/data/horizon_hopper.db`). For more than one backend
+  instance, move to Postgres.
+- Rate limiting is in-process (per worker). Behind a load balancer, add a shared limit at the proxy/CDN too.
+- The backend is not published by the compose file; only the Next.js proxy talks to it.
+- CI (`.github/workflows/ci.yml`) runs backend tests, frontend typecheck/build, `npm audit`, and gitleaks.
 
 ---
 

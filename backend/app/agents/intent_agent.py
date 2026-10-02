@@ -1,10 +1,7 @@
-from app.core.config import INTENT_LABELS
-from app.core.config import GROQ_API_KEY, MODEL
+import re
 
-try:
-    from groq import Groq
-except Exception:  # pragma: no cover - optional dependency at runtime
-    Groq = None
+from app.core.config import INTENT_LABELS, MODEL
+from app.utils.llm import get_llm_client
 
 
 INTENT_KEYWORDS = {
@@ -20,21 +17,21 @@ _INTENT_SET = set(INTENT_LABELS)
 def _detect_intent_rules(user_input: str) -> str:
     text = (user_input or "").lower()
     for label in ["job_interview", "business_trip", "office_commute", "leisure_trip"]:
-        if any(keyword in text for keyword in INTENT_KEYWORDS[label]):
+        if any(re.search(rf"\b{re.escape(keyword)}(?:s|es)?\b", text) for keyword in INTENT_KEYWORDS[label]):
             return label
     return INTENT_LABELS[-1]
 
 
 def _detect_intent_groq(user_input: str) -> str | None:
-    if not GROQ_API_KEY or Groq is None:
+    client = get_llm_client()
+    if client is None:
         return None
     try:
-        client = Groq(api_key=GROQ_API_KEY)
         prompt = (
             "Classify this travel request into exactly one label: "
             "office_commute, business_trip, job_interview, leisure_trip. "
             "Return only the label.\n\n"
-            f"Input: {user_input}"
+            f"Input: {user_input[:600]}"
         )
         response = client.chat.completions.create(
             model=MODEL,

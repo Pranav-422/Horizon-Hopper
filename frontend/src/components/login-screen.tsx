@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ServiceMode, UserProfile } from "@/lib/types";
-import { writeSession, saveToken } from "@/lib/session";
+import { readApiError, writeSession, saveToken } from "@/lib/session";
 
 /* ─── Stitch Coastal Slate images ─── */
 const HERO_IMG =
@@ -49,7 +49,11 @@ export function LoginScreen() {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ username, password }),
         });
-        if (!res.ok) { setError("Invalid username or password."); setLoading(false); return; }
+        if (!res.ok) {
+          setError(res.status === 401 ? "Invalid username or password." : await readApiError(res, "Login failed."));
+          setLoading(false);
+          return;
+        }
         const data = await res.json();
         setAuthenticatedUser(data.user);
         if (data.token) saveToken(data.token);

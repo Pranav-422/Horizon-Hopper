@@ -75,7 +75,7 @@ def recommend_hotels(destination: str, budget: str, preferences: str, intent: st
             "area": h["location_area"],
             "type": h["category"],
             "rating": h["rating"],
-            "price_range": f"₹{h['per_night_inr']}",
+            "price_range": h["per_night_inr"],
             "details": f"{h['notes']}. Amenities: {h['amenities']}."
         })
         

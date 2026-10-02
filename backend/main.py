@@ -3,7 +3,7 @@
 import logging
 import os
 import sys
-import traceback
+from contextlib import asynccontextmanager
 
 # Ensure the backend directory is on sys.path so `app.*` imports work
 # regardless of the working directory used to launch the server.
@@ -20,32 +20,60 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import router
+from app.core.config import settings
+from app.db.database import init_db
 
 # ── Structured logging ────────────────────────────────────────
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.DEBUG if settings.DEBUG else logging.INFO,
     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("horizon_hopper")
+
+settings.validate_for_runtime()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    logger.info("Horizon Hopper started (env=%s, db=%s)", settings.ENV, settings.DB_PATH)
+    yield
+
 
 # ── App ───────────────────────────────────────────────────────
 
 app = FastAPI(
     title="Horizon Hopper API",
     description="Personalized Agentic Travel Planner for Tamil Nadu",
-    version="3.0.0",
+    version="3.1.0",
+    lifespan=lifespan,
+    # Interactive docs only outside production.
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
 )
 
-# Allow the Next.js frontend (and any dev origin) to call us
+# Browsers normally reach the API through the Next.js proxy (same origin);
+# CORS only matters for direct calls, so keep it to known origins.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 # ── Global error handler ─────────────────────────────────────
@@ -64,7 +92,7 @@ async def global_exception_handler(request: Request, exc: Exception):
         status_code=500,
         content={
             "error": "Internal server error",
-            "detail": str(exc) if os.getenv("DEBUG") else "Something went wrong",
+            "detail": str(exc) if settings.DEBUG and not settings.is_production else "Something went wrong",
         },
     )
 
@@ -74,10 +102,24 @@ app.include_router(router)
 
 @app.get("/")
 def health():
-    return {"status": "ok", "service": "horizon-hopper-backend", "version": "3.0.0"}
+    return {"status": "ok", "service": "horizon-hopper-backend", "version": "3.1.0"}
+
+
+@app.get("/healthz")
+def healthz():
+    """Readiness probe: verifies the database is reachable."""
+    from app.db.database import get_db
+
+    try:
+        with get_db() as conn:
+            conn.execute("SELECT 1").fetchone()
+    except Exception:
+        logger.exception("Health check failed")
+        return JSONResponse(status_code=503, content={"status": "unhealthy"})
+    return {"status": "ok"}
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=not settings.is_production)

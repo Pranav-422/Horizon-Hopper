@@ -1,3 +1,4 @@
+from app.agents.memory_agent import _FOOD_KEYWORDS, _first_match
 from app.utils.hotel_tool import recommend_hotels
 
 
@@ -9,7 +10,7 @@ FOOD_HINTS = {
 
 
 def get_stay_options(destination, budget, preferences, intent):
-    veg_only = "veg" in (preferences or "").lower()
+    veg_only = _first_match((preferences or "").lower(), _FOOD_KEYWORDS) in ("Vegetarian", "Vegan", "Jain")
     picks = recommend_hotels(destination, budget, preferences, intent)
     if not picks:
         return "No stay options found in the bundled dataset."

@@ -10,14 +10,16 @@ Transport logic rules (Tamil Nadu):
   • Private Car    → long distance (> 100 km)
 """
 
-from app.core.config import GROQ_API_KEY, MODEL
-from app.utils.metro_tool import build_metro_option
-from app.utils.traffic_tool import traffic_advisory
+import logging
 
-try:
-    from groq import Groq
-except Exception:
-    Groq = None
+from app.core.config import MODEL
+from app.utils.maps_tool import estimate_drive_minutes
+from app.utils.metro_tool import build_metro_option
+from app.utils.llm import get_llm_client
+from app.utils.traffic_tool import traffic_advisory
+from app.utils.train_tool import get_train_option
+
+logger = logging.getLogger("horizon_hopper")
 
 # ── Chennai-area localities (MTC bus catchment) ──────────────────────────
 _CHENNAI_AREA = {
@@ -41,7 +43,7 @@ def _is_chennai_area(place: str) -> bool:
 def _build_static_commute(source, destination, budget, preferences, travel_time, location_info):
     """Build logically correct transport options based on distance & geography."""
     distance = float(location_info.get("approximate_distance_km", 0) or 0)
-    drive_time = int(location_info.get("estimated_drive_time_mins", 0) or max(20, round(distance * 3.4)))
+    drive_time = int(location_info.get("estimated_drive_time_mins", 0) or estimate_drive_minutes(distance))
     traffic = traffic_advisory(travel_time, preferences, distance)
 
     both_in_chennai = _is_chennai_area(source) and _is_chennai_area(destination)
@@ -84,20 +86,25 @@ def _build_static_commute(source, destination, budget, preferences, travel_time,
         n += 1
 
     # ── 3. Train (inter-city, > 30 km) ─────────────────────────────────
-    from app.utils.train_tool import get_train_option
     train_opt = get_train_option(source, destination)
     
     if train_opt:
+        # Keep "N min | INR N" so the formatter can parse it like every other mode.
+        try:
+            train_mins = round(float(train_opt["duration"]) * 60)
+        except (TypeError, ValueError):
+            train_mins = max(30, round(distance * 1.2))
+        train_cost = train_opt["cost"] if str(train_opt["cost"]).isdigit() else max(30, round(distance * 0.6))
         lines.append(
-            f"{n}. Train ({train_opt['train_name']}): {train_opt['duration']} hrs | INR {train_opt['cost']}. "
+            f"{n}. Train ({train_opt['train_name']}): {train_mins} min | INR {train_cost}. "
             f"Departs {train_opt['departure']} from {train_opt['station_from']}, "
             f"arrives {train_opt['arrival']} at {train_opt['station_to']}. "
             f"{train_opt['notes']}"
         )
         n += 1
     elif distance > 30:
-        train_time = max(60, round(distance * 1.8))
-        train_cost = max(30, round(distance * 0.9))
+        train_time = max(45, round(distance * 1.2))  # ~50 km/h average incl. stops
+        train_cost = max(30, round(distance * 0.6))  # sleeper-class ballpark
         lines.append(
             f"{n}. Train: {train_time} min | INR {train_cost}. "
             f"Check trains from the nearest junction station. "
@@ -107,7 +114,7 @@ def _build_static_commute(source, destination, budget, preferences, travel_time,
 
     # ── 4. Cab (Ola/Uber) — works for any distance ────────────────────
     cab_time = max(15, drive_time)
-    cab_cost = max(100, round(distance * 18))
+    cab_cost = max(100, round(distance * (18 if is_short else 14)))
     if is_short:
         # Short distance: also mention auto-rickshaw
         auto_cost = max(50, round(distance * 14))
@@ -147,7 +154,8 @@ def _build_static_commute(source, destination, budget, preferences, travel_time,
 
 def _enhance_commute_groq(source, destination, budget, preferences, travel_time, static_data, location_info):
     """Call Groq LLM to improve commute recommendations with reasoning."""
-    if not GROQ_API_KEY or Groq is None:
+    client = get_llm_client()
+    if client is None:
         return None
 
     distance = location_info.get("approximate_distance_km", "unknown")
@@ -186,7 +194,6 @@ Refine the suggestions:
 - Keep it concise — one line per option plus the traffic line"""
 
     try:
-        client = Groq(api_key=GROQ_API_KEY)
         response = client.chat.completions.create(
             model=MODEL,
             temperature=0.5,
@@ -202,7 +209,7 @@ Refine the suggestions:
             return result
         return None
     except Exception as exc:
-        print(f"[commute_agent] Groq call failed: {exc}")
+        logger.warning("commute_agent Groq call failed: %s", exc)
         return None
 
 

@@ -2,43 +2,75 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+ServiceMode = Literal["travel_only", "full_package"]
+
+# Trimmed, length-bounded strings for anything that ends up in an LLM prompt or the DB.
+Place = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
+LongText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
 # ── Auth ──────────────────────────────────────────────────────
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
 # ── Trip Planning ─────────────────────────────────────────────
 
 class TripPlanRequest(BaseModel):
-    user_id: str = "guest"
-    source: str
-    destination: str
-    purpose: str
-    budget: str = ""
-    travel_time: str = ""
-    preferences: str = ""
-    service_mode: str = "full_package"
+    # Ignored: the user is taken from the JWT. Kept so old clients don't 422.
+    user_id: Optional[str] = None
+    source: Place
+    destination: Place
+    purpose: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    budget: ShortText = ""
+    travel_time: ShortText = ""
+    preferences: LongText = ""
+    service_mode: ServiceMode = "full_package"
+
+
+class RefineTripContext(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    source: Place
+    destination: Place
+    purpose: ShortText = ""
+    budget: ShortText = ""
+    travel_time: ShortText = ""
+    preferences: LongText = ""
+
+
+class RefineAgentResult(BaseModel):
+    """The previous plan the client sends back for refinement."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    intent: Literal["office_commute", "business_trip", "job_interview", "leisure_trip"] = "leisure_trip"
+    location_info: dict = Field(default_factory=dict)
+    commute_options: Annotated[str, StringConstraints(max_length=8000)] = ""
+    stay_options: Annotated[str, StringConstraints(max_length=8000)] = ""
+    attractions: Annotated[str, StringConstraints(max_length=8000)] = ""
+    final_itinerary: Annotated[str, StringConstraints(max_length=12000)] = ""
 
 
 class TripRefineRequest(BaseModel):
-    result: dict
-    feedback: str
-    trip_context: dict
-    service_mode: str = "full_package"
+    result: RefineAgentResult
+    feedback: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    trip_context: RefineTripContext
+    service_mode: ServiceMode = "full_package"
 
 
 # ── Feedback ──────────────────────────────────────────────────
 
 class FeedbackRequest(BaseModel):
-    feedback: str
-    section: str = "general"
+    feedback: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    section: Literal["general", "commute_options", "stay_options", "attractions", "final_itinerary"] = "general"
     satisfied: bool = True
 
 
@@ -151,11 +183,11 @@ class AgentResult(BaseModel):
     attractions: str
     final_itinerary: str
     memory: Optional[dict] = None
-    service_mode: str = "full_package"
+    service_mode: ServiceMode = "full_package"
 
 
 class PlannerResponse(BaseModel):
-    service_mode: str
+    service_mode: ServiceMode
     intent: str
     trip_context: TripContext
     location_info: dict
@@ -172,3 +204,11 @@ class UserProfile(BaseModel):
     name: str
     avatar: str
     memory: MemorySummary
+
+
+class PublicUser(BaseModel):
+    """What the login screen's demo picker may see — no memory/PII."""
+
+    id: str
+    name: str
+    avatar: str

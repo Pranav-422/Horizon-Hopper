@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -167,8 +167,8 @@ extract_temp/
 stitch_exports/
 *.zip
 horizon-hopper-before-image-integration.zip
-memory/user_memory.json
-memory/users.json
+backend/memory/user_memory.json
+backend/memory/users.json*
 
 # Graphify — commit graph outputs, ignore extraction cache
 graphify-out/cache/
@@ -184,3 +184,12 @@ graphify-out/cache/
 
 # Frontend local env
 frontend/.env.local
+# Backend secrets / local data
+backend/.env
+backend/*.db
+backend/*.db-wal
+backend/*.db-shm
+backend/data/*.db
+
+# TypeScript incremental build cache
+*.tsbuildinfo

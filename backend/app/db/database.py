@@ -5,9 +5,12 @@ Tables:
   memory  — user_id (FK), key, value (JSON text)
   trips   — user_id (FK), date, intent, summary, destination
 
-On first import the module:
+init_db() (called at app startup):
   1. Creates the DB + tables if they don't exist.
   2. Migrates existing users.json data into SQLite (one-time).
+
+Users are only created explicitly (seed script / create_user) — never
+implicitly as a side effect of planning a trip.
 """
 
 from __future__ import annotations
@@ -23,7 +26,6 @@ from typing import Generator
 from app.core.config import settings
 from app.core.security import hash_password
 
-DB_PATH = str(settings.DB_PATH)
 _LEGACY_USERS_FILE = str(settings.BASE_DIR / "memory" / "users.json")
 
 # ── Schema ────────────────────────────────────────────────────
@@ -66,7 +68,8 @@ CREATE TABLE IF NOT EXISTS trips (
 @contextmanager
 def get_db() -> Generator[sqlite3.Connection, None, None]:
     """Yield a SQLite connection with row_factory set to dict-like rows."""
-    conn = sqlite3.connect(DB_PATH)
+    Path(settings.DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(settings.DB_PATH), timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -113,7 +116,10 @@ def _migrate_legacy_users():
                 continue
 
             pw = info.get("password", "")
-            pw_hash = hash_password(pw) if pw else hash_password(uid)
+            if not pw:
+                # No password on record — skip rather than invent a guessable one.
+                continue
+            pw_hash = hash_password(pw)
 
             conn.execute(
                 "INSERT INTO users (id, name, avatar, password_hash) VALUES (?, ?, ?, ?)",
@@ -153,10 +159,26 @@ def _migrate_legacy_users():
 
 
 def get_user(user_id: str) -> dict | None:
-    """Return user dict or None."""
+    """Return {id, name, avatar} or None (never includes the password hash)."""
     with get_db() as conn:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        row = conn.execute(
+            "SELECT id, name, avatar FROM users WHERE id = ?", ((user_id or "").lower(),)
+        ).fetchone()
         return dict(row) if row else None
+
+
+def create_user(user_id: str, name: str, password: str, avatar: str = "U", memory: dict | None = None) -> bool:
+    """Create a user (and optional initial memory). Returns False if it already exists."""
+    user_id = user_id.strip().lower()
+    with get_db() as conn:
+        if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
+            return False
+        conn.execute(
+            "INSERT INTO users (id, name, avatar, password_hash) VALUES (?, ?, ?, ?)",
+            (user_id, name, avatar, hash_password(password)),
+        )
+    save_user_memory(user_id, memory or {})
+    return True
 
 
 def get_all_users() -> dict[str, dict]:
@@ -214,15 +236,10 @@ def get_user_memory(user_id: str) -> dict:
 
 
 def save_user_memory(user_id: str, memory: dict):
-    """Upsert memory for a user."""
+    """Upsert memory for an existing user. Unknown users are ignored."""
     with get_db() as conn:
-        # Ensure user exists
-        user = conn.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone()
-        if not user:
-            conn.execute(
-                "INSERT INTO users (id, name, avatar, password_hash) VALUES (?, ?, ?, ?)",
-                (user_id, user_id, "U", hash_password(user_id)),
-            )
+        if not conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
+            return
 
         conn.execute(
             """INSERT INTO memory (user_id, preferred_transport, food_preference,
@@ -249,24 +266,13 @@ def save_user_memory(user_id: str, memory: dict):
 
 
 def add_trip(user_id: str, intent: str, summary: str, destination: str = ""):
-    """Record a trip in the trips table."""
+    """Record a trip in the trips table (existing users only)."""
     with get_db() as conn:
+        if not conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
+            return
         conn.execute(
             "INSERT INTO trips (user_id, date, intent, summary, destination) VALUES (?, ?, ?, ?, ?)",
             (user_id, datetime.now().strftime("%Y-%m-%d %H:%M"), intent, summary, destination),
-        )
-
-
-def save_feedback(user_id: str, feedback: str, section: str = "general"):
-    """Append a feedback note to the user's memory."""
-    with get_db() as conn:
-        row = conn.execute("SELECT feedback_notes FROM memory WHERE user_id = ?", (user_id,)).fetchone()
-        notes = json.loads(row["feedback_notes"]) if row else []
-        notes.append(f"[{section}] {feedback}")
-        notes = notes[-20:]  # keep last 20
-        conn.execute(
-            "UPDATE memory SET feedback_notes = ?, updated_at = datetime('now') WHERE user_id = ?",
-            (json.dumps(notes), user_id),
         )
 
 
@@ -285,6 +291,3 @@ def authenticate_user(username: str, password: str) -> dict | None:
             return None
         return {"id": row["id"], "name": row["name"], "avatar": row["avatar"]}
 
-
-# ── Initialize on import ─────────────────────────────────────
-init_db()

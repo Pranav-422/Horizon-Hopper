@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PlannerResponse, ServiceMode } from "@/lib/types";
-import { clearSession, readSession, writeSession, getAuthHeaders } from "@/lib/session";
+import { apiFetch, clearSession, readApiError, readSession, writeSession } from "@/lib/session";
 import { TravelMap } from "@/components/travel-map";
 import { SharedHeader } from "@/components/shared-header";
 
@@ -122,11 +122,10 @@ export function PlannerDashboard() {
       setResult(null);
       setSelectedCommuteIdx(null);
       try {
-        const res = await fetch("/api/trips/plan", {
+        const res = await apiFetch("/api/trips/plan", {
           method: "POST",
-          headers: { "content-type": "application/json", ...getAuthHeaders() },
+          headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            user_id: userId,
             source,
             destination,
             purpose: PURPOSE_MAP[purpose] ?? purpose,
@@ -136,6 +135,10 @@ export function PlannerDashboard() {
             service_mode: serviceMode,
           }),
         });
+        if (!res.ok) {
+          alert(await readApiError(res, "Failed to generate plan. Please try again."));
+          return;
+        }
         const data: PlannerResponse = await res.json();
         setResult(data);
         // Persist updated memory back to session
@@ -149,7 +152,7 @@ export function PlannerDashboard() {
         setPlanning(false);
       }
     },
-    [userId, source, destination, purpose, budget, travelTime, preferences, serviceMode],
+    [session, source, destination, purpose, budget, travelTime, preferences, serviceMode],
   );
 
   /* ── refine ── */
@@ -157,7 +160,7 @@ export function PlannerDashboard() {
     if (!result || !feedbackText.trim()) return;
     setRefining(true);
     try {
-      const res = await fetch("/api/trips/refine", {
+      const res = await apiFetch("/api/trips/refine", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -167,6 +170,10 @@ export function PlannerDashboard() {
           service_mode: serviceMode,
         }),
       });
+      if (!res.ok) {
+        alert(await readApiError(res, "Refinement failed. Please try again."));
+        return;
+      }
       const data: PlannerResponse = await res.json();
       setResult(data);
       // Persist updated memory back to session
@@ -179,18 +186,20 @@ export function PlannerDashboard() {
     } finally {
       setRefining(false);
     }
-  }, [result, feedbackText, serviceMode]);
+  }, [session, result, feedbackText, serviceMode]);
 
   /* ── save feedback ── */
   const handleSaveFeedback = useCallback(
     async (isSatisfied: boolean) => {
       setSatisfied(isSatisfied);
+      // Feedback is stored in the user's memory; guests have none.
+      if (!session || userId === "guest") return;
       try {
-        await fetch(`/api/users/${userId}/feedback`, {
+        await apiFetch(`/api/users/${encodeURIComponent(userId)}/feedback`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            feedback: feedbackText || (isSatisfied ? "Great trip!" : "Needs improvement"),
+            feedback: (feedbackText.trim() || (isSatisfied ? "Great trip!" : "Needs improvement")).slice(0, 500),
             section: "general",
             satisfied: isSatisfied,
           }),
@@ -199,7 +208,7 @@ export function PlannerDashboard() {
         /* silent */
       }
     },
-    [userId, feedbackText],
+    [session, userId, feedbackText],
   );
 
   /* ── logout ── */
