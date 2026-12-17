@@ -1,3 +1,5 @@
+import re
+
 from app.agents.attraction_agent import get_attractions
 from app.agents.commute_agent import get_commute_options
 from app.agents.itinerary_agent import build_itinerary
@@ -33,6 +35,30 @@ def _merged_preferences(original_result: dict, trip_context: dict, feedback: str
 
 
 
+def _narrow(raw: str, feedback: str, options: tuple[str, ...]) -> str:
+    """Filter whole numbered suggestions, retaining detail lines and traffic notes."""
+    requested = [term for term in options if re.search(rf"\b{term}(?:s|es)?\b", feedback, re.I)]
+    if not requested:
+        return raw
+    exclude = bool(re.search(r"\b(?:avoid|no|skip|exclude|without)\b", feedback, re.I))
+    items, footer = [], []
+    for line in raw.splitlines():
+        if re.match(r"^\d+\. ", line):
+            items.append([line.split(". ", 1)[1]])
+        elif line.startswith("Traffic outlook:"):
+            footer.append(line)
+        elif items:
+            items[-1].append(line)
+    matches = []
+    for item in items:
+        heading = item[0].split(":", 1)[0].lower()
+        if any(term in heading for term in requested) != exclude:
+            matches.append("\n".join(item))
+    if not matches:
+        return raw
+    return "\n".join([f"{i}. {item}" for i, item in enumerate(matches, 1)] + footer)
+
+
 def run_feedback_refinement(original_result: dict, feedback: str, trip_context: dict) -> dict:
     section = detect_section(feedback)
     preferences = _merged_preferences(original_result, trip_context, feedback)
@@ -44,14 +70,22 @@ def run_feedback_refinement(original_result: dict, feedback: str, trip_context: 
     location_info = original_result.get("location_info") or get_location_info(source, destination)
 
     updated = dict(original_result)
+    if trip_context.get("service_mode") == "travel_only":
+        updated["stay_options"] = ""
+        if section == "stay_options":
+            section = "final_itinerary"
     if section == "commute_options":
         updated[section] = get_commute_options(source, destination, budget, preferences, travel_time, location_info)
+        updated[section] = _narrow(updated[section], feedback, ("bus", "train", "cab", "metro", "bike", "auto", "car"))
     elif section == "stay_options":
-        updated[section] = get_stay_options(destination, budget, preferences, intent)
+        if "luxury" in feedback.lower() and "avoid" not in feedback.lower():
+            budget = ""
+        stays = get_stay_options(destination, budget, preferences, intent)
+        updated[section] = _narrow(stays, feedback, ("luxury", "premium", "budget", "hostel"))
     elif section == "attractions":
         updated[section] = get_attractions(destination, intent, location_info)
-    else:
-        updated[section] = build_itinerary(
+        updated[section] = _narrow(updated[section], feedback, ("temple", "beach", "nature", "museum", "park", "heritage"))
+    updated["final_itinerary"] = build_itinerary(
             user_input=f"Travel from {source} to {destination}",
             intent=intent,
             source=source,
@@ -59,7 +93,7 @@ def run_feedback_refinement(original_result: dict, feedback: str, trip_context: 
             commute=updated.get("commute_options", ""),
             stay=updated.get("stay_options", ""),
             attractions=updated.get("attractions", ""),
-            budget=budget,
+            budget=trip_context.get("budget", ""),
             travel_time=travel_time,
             preferences=preferences,
         )

@@ -17,7 +17,13 @@ from fastapi.testclient import TestClient
 
 from main import app
 
+from app.core.security import create_token
+
 client = TestClient(app)
+
+def auth(uid):
+    return {"Authorization": "Bearer " + create_token(uid)}
+
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -27,7 +33,7 @@ client = TestClient(app)
 
 class TestAuthLogin:
     def test_valid_login_arjun(self):
-        res = client.post("/api/auth/login", json={"username": "arjun", "password": "arjun123"})
+        res = client.post("/api/auth/login", json={"username": "arjun", "password": "fixture-arjun"})
         assert res.status_code == 200
         data = res.json()
         assert "user" in data
@@ -37,14 +43,14 @@ class TestAuthLogin:
         assert "memory" in data["user"]
 
     def test_valid_login_priya(self):
-        res = client.post("/api/auth/login", json={"username": "priya", "password": "priya456"})
+        res = client.post("/api/auth/login", json={"username": "priya", "password": "fixture-priya"})
         assert res.status_code == 200
         data = res.json()
         assert data["user"]["id"] == "priya"
         assert data["user"]["name"] == "Priya Nair"
 
     def test_valid_login_vikram(self):
-        res = client.post("/api/auth/login", json={"username": "vikram", "password": "vikram789"})
+        res = client.post("/api/auth/login", json={"username": "vikram", "password": "fixture-vikram"})
         assert res.status_code == 200
         data = res.json()
         assert data["user"]["id"] == "vikram"
@@ -62,7 +68,7 @@ class TestAuthLogin:
         assert res.status_code == 422  # Pydantic validation error
 
     def test_memory_in_profile(self):
-        res = client.post("/api/auth/login", json={"username": "arjun", "password": "arjun123"})
+        res = client.post("/api/auth/login", json={"username": "arjun", "password": "fixture-arjun"})
         mem = res.json()["user"]["memory"]
         assert "preferred_transport" in mem
         assert "past_trips" in mem
@@ -75,39 +81,55 @@ class TestAuthLogin:
 # ═══════════════════════════════════════════════════════════════
 
 
-class TestListUsers:
-    def test_returns_users(self):
-        res = client.get("/api/users")
-        assert res.status_code == 200
-        data = res.json()
-        assert "users" in data
-        assert isinstance(data["users"], list)
-        assert len(data["users"]) >= 3  # arjun, priya, vikram
+class TestSession:
+    def test_directory_is_private(self):
+        assert client.get("/api/users").status_code == 404
 
-    def test_user_shape(self):
-        res = client.get("/api/users")
-        user = res.json()["users"][0]
-        assert "id" in user
-        assert "name" in user
-        assert "avatar" in user
-        assert "memory" in user
+    def test_missing_token(self):
+        assert client.get("/api/users/arjun/memory").status_code == 401
 
-    def test_known_users_present(self):
-        res = client.get("/api/users")
-        ids = [u["id"] for u in res.json()["users"]]
-        assert "arjun" in ids
-        assert "priya" in ids
-        assert "vikram" in ids
+    def test_cross_user_access(self):
+        assert client.get("/api/users/arjun/memory", headers=auth("priya")).status_code == 403
+        assert client.post("/api/users/arjun/feedback", headers=auth("priya"),
+                           json={"feedback":"example"}).status_code == 403
 
+    def test_demo_flow(self):
+        demo = client.post("/api/auth/demo").json()
+        uid = demo["user"]["id"]
+        headers = {"Authorization": "Bearer " + demo["token"]}
+        url = f"/api/users/{uid}"
+        plan = dict(source="Chennai",destination="Tambaram",purpose="Leisure",user_id=uid)
+        assert client.post("/api/trips/plan", json=plan).status_code == 401
+        mismatch = {**plan, "user_id": "arjun"}
+        assert client.post("/api/trips/plan", json=mismatch, headers=headers).status_code == 403
+        bad = {**plan, "source": " "}
+        assert client.post("/api/trips/plan", json=bad, headers=headers).status_code == 422
+        data = client.post("/api/trips/plan", json=plan, headers=headers).json()
+        assert any(x["mode"].startswith("Train") for x in data["sections"]["commute"]["items"])
+        assert data["memory"]["trip_count"] == 1
+        headers["Authorization"] = "Bearer " + data["token"]
+        feedback = client.post(url+"/feedback", headers=headers, json={"feedback":"Great"}).json()
+        headers["Authorization"] = "Bearer " + feedback["token"]
+        mem = client.get(url+"/memory", headers=headers).json()
+        assert mem["trip_count"] == 1 and len(mem["feedback_notes"]) == 1
+        other = client.post("/api/auth/demo").json()
+        assert other["user"]["memory"]["trip_count"] == 0
+        assert client.get(url+"/memory", headers={"Authorization":"Bearer "+other["token"]}).status_code == 403
 
-# ═══════════════════════════════════════════════════════════════
-#  3. User Memory — GET /api/users/{userId}/memory
-# ═══════════════════════════════════════════════════════════════
+    def test_variants(self):
+        from app.agents.memory_agent import _extract_preferences
+        from app.services.formatter import _parse_commute
+        from app.utils.maps_tool import resolve_location
+        assert _extract_preferences("non-veg")["food_preference"] == "Non-Vegetarian"
+        assert _extract_preferences("vegan")["food_preference"] == "Vegan"
+        assert _parse_commute("1. Cab: 20 min | INR 80-100. Test").items[0].price == "INR 80-100"
+        assert resolve_location("Chennai")["name"] == "Chennai"
+        assert resolve_location("Chengalpattu")["longitude"] != resolve_location("Mahabalipuram")["longitude"]
 
 
 class TestUserMemory:
     def test_arjun_memory(self):
-        res = client.get("/api/users/arjun/memory")
+        res = client.get("/api/users/arjun/memory", headers=auth("arjun"))
         assert res.status_code == 200
         data = res.json()
         assert data["preferred_transport"] == "Metro"
@@ -116,13 +138,13 @@ class TestUserMemory:
         assert data["trip_count"] >= 1
 
     def test_priya_memory(self):
-        res = client.get("/api/users/priya/memory")
+        res = client.get("/api/users/priya/memory", headers=auth("priya"))
         assert res.status_code == 200
         data = res.json()
         assert data["preferred_transport"] == "Cab"
 
     def test_guest_memory(self):
-        res = client.get("/api/users/guest/memory")
+        res = client.get("/api/users/guest/memory", headers=auth("guest"))
         assert res.status_code == 200
         data = res.json()
         # Guest should have default/empty memory
@@ -130,7 +152,7 @@ class TestUserMemory:
         assert isinstance(data["past_trips"], list)
 
     def test_memory_structure(self):
-        res = client.get("/api/users/vikram/memory")
+        res = client.get("/api/users/vikram/memory", headers=auth("vikram"))
         data = res.json()
         expected_keys = {
             "preferred_transport",
@@ -153,7 +175,7 @@ class TestUserMemory:
 class TestFeedback:
     def test_save_positive_feedback(self):
         res = client.post(
-            "/api/users/arjun/feedback",
+            "/api/users/arjun/feedback", headers=auth("arjun"),
             json={"feedback": "Great trip plan!", "section": "general", "satisfied": True},
         )
         assert res.status_code == 200
@@ -161,14 +183,14 @@ class TestFeedback:
 
     def test_save_negative_feedback(self):
         res = client.post(
-            "/api/users/priya/feedback",
+            "/api/users/priya/feedback", headers=auth("priya"),
             json={"feedback": "Hotel was too expensive", "section": "stay_options", "satisfied": False},
         )
         assert res.status_code == 200
         assert res.json()["status"] == "ok"
 
     def test_missing_feedback_field(self):
-        res = client.post("/api/users/arjun/feedback", json={})
+        res = client.post("/api/users/arjun/feedback", headers=auth("arjun"), json={})
         assert res.status_code == 422
 
 
@@ -181,6 +203,7 @@ class TestTripPlan:
     def test_office_commute(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("arjun"),
             json={
                 "user_id": "arjun",
                 "source": "Tambaram",
@@ -209,6 +232,7 @@ class TestTripPlan:
     def test_trip_context_echo(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("arjun"),
             json={
                 "user_id": "arjun",
                 "source": "Tambaram",
@@ -228,6 +252,7 @@ class TestTripPlan:
     def test_commute_sections_parsed(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("guest"),
             json={
                 "user_id": "guest",
                 "source": "Tambaram",
@@ -252,6 +277,7 @@ class TestTripPlan:
     def test_stay_sections_parsed(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("guest"),
             json={
                 "user_id": "guest",
                 "source": "Chennai",
@@ -275,6 +301,7 @@ class TestTripPlan:
     def test_attractions_parsed(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("guest"),
             json={
                 "user_id": "guest",
                 "source": "Chennai",
@@ -295,6 +322,7 @@ class TestTripPlan:
     def test_map_data(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("guest"),
             json={
                 "user_id": "guest",
                 "source": "Tambaram",
@@ -320,6 +348,7 @@ class TestTripPlan:
     def test_location_info(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("guest"),
             json={
                 "user_id": "guest",
                 "source": "Tambaram",
@@ -339,6 +368,7 @@ class TestTripPlan:
     def test_itinerary_present(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("guest"),
             json={
                 "user_id": "guest",
                 "source": "Tambaram",
@@ -358,6 +388,7 @@ class TestTripPlan:
         """The agent_result must be preserved for round-trip refinement."""
         res = client.post(
             "/api/trips/plan",
+            headers=auth("guest"),
             json={
                 "user_id": "guest",
                 "source": "Tambaram",
@@ -380,6 +411,7 @@ class TestTripPlan:
     def test_leisure_trip(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("priya"),
             json={
                 "user_id": "priya",
                 "source": "Chennai",
@@ -398,6 +430,7 @@ class TestTripPlan:
     def test_job_interview_trip(self):
         res = client.post(
             "/api/trips/plan",
+            headers=auth("vikram"),
             json={
                 "user_id": "vikram",
                 "source": "Velachery",
@@ -424,6 +457,7 @@ class TestTripRefine:
         """Helper: create a plan to refine."""
         res = client.post(
             "/api/trips/plan",
+            headers=auth("priya"),
             json={
                 "user_id": "priya",
                 "source": "Chennai",
@@ -440,7 +474,7 @@ class TestTripRefine:
     def test_refine_attractions(self):
         plan = self._make_plan()
         res = client.post(
-            "/api/trips/refine",
+            "/api/trips/refine", headers=auth("priya"),
             json={
                 "result": plan["agent_result"],
                 "feedback": "Show temple attractions only",
@@ -457,7 +491,7 @@ class TestTripRefine:
     def test_refine_commute(self):
         plan = self._make_plan()
         res = client.post(
-            "/api/trips/refine",
+            "/api/trips/refine", headers=auth("priya"),
             json={
                 "result": plan["agent_result"],
                 "feedback": "I prefer bus transport only",
@@ -468,11 +502,14 @@ class TestTripRefine:
         assert res.status_code == 200
         data = res.json()
         assert data["updated_section"] == "commute_options"
+        items = data["sections"]["commute"]["items"]
+        assert items and all("Bus" in i["mode"] for i in items)
+        assert "Ola/Uber" not in data["sections"]["itinerary"]
 
     def test_refine_stay(self):
         plan = self._make_plan()
         res = client.post(
-            "/api/trips/refine",
+            "/api/trips/refine", headers=auth("priya"),
             json={
                 "result": plan["agent_result"],
                 "feedback": "Show only luxury hotels",
@@ -483,11 +520,12 @@ class TestTripRefine:
         assert res.status_code == 200
         data = res.json()
         assert data["updated_section"] == "stay_options"
+        assert [x["type"] for x in data["sections"]["stay"]] == ["Luxury"]
 
     def test_refine_preserves_structure(self):
         plan = self._make_plan()
         res = client.post(
-            "/api/trips/refine",
+            "/api/trips/refine", headers=auth("priya"),
             json={
                 "result": plan["agent_result"],
                 "feedback": "Refresh the whole itinerary",

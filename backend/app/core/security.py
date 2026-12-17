@@ -22,9 +22,8 @@ def verify_password(plain: str, hashed: str) -> bool:
     """Check a plain-text password against its bcrypt hash."""
     try:
         return bcrypt.checkpw(plain.encode(), hashed.encode())
-    except Exception:
-        # Fallback: legacy plain-text comparison for unmigrated users
-        return plain == hashed
+    except (ValueError, TypeError):
+        return False
 
 
 # ── JWT tokens ────────────────────────────────────────────────
@@ -46,7 +45,7 @@ def decode_token(token: str) -> dict | None:
     """Decode and verify a JWT. Returns the payload dict or None."""
     try:
         return jwt.decode(
-            token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM]
+            token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM], options={"require": ["exp", "iat", "sub"]}
         )
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
         return None

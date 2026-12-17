@@ -3,13 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { MemorySummary } from "@/lib/types";
-import { clearSession, readSession } from "@/lib/session";
+import { api, writeSession, readSession } from "@/lib/session";
 import { SharedHeader } from "@/components/shared-header";
 
-const PROFILE_IMG =
-  "https://lh3.googleusercontent.com/aida/ADBb0uj88jshewUxsNqCCY9GFJCPyKM_IQxTZq-W6-J97E2x7qlYodugp5p4rHscGwSa-Mp4BjhCGQLQbwfQupmsyw4wyBG06fId3gcNBumLiQVjWTn8mP6IO5R_PoMMUgRsQHDz74kyM_qdPGGZjO6k75gp3jDS9LHQdNVbPTuCcarbRz7HxgnIq64necZQJzcf48UjEjkjyazCjRYdv9LXNewRfA2C4K9vKqLXVOZmjSW4mi-F5SZTlk5mGQzbR8Y_Gfmad19T5Fp2";
-const HERO_IMG =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuBLwGCQZ_IyLgeoBC-wUSpAOJeOKf6QuMERQ_1b-ZTqePma_i90dXqc_vWYs69TJUwFL_lMYL5laLiB_fqtoXAlTRMVGHSLMBmI3Alyj2cICBNYA0nkGT7gKI6HX40-gy1M4ShrBWksPmw5HHwDUI3iz23HmqKoIuL5izalV5DxHFznRv5v32JM5koJMb7tPXVStH3MXeXWuTI7yZnTpA6YPSio9m_5JFqR2yfFHdRuAbZ7WLByfbZ8Pde7y0dm4RQ2j7-ivFA61rE";
+const HERO_IMG = "/assets/cities/ooty_2.jpg";
 
 export function ProfileView() {
   const router = useRouter();
@@ -29,11 +26,9 @@ export function ProfileView() {
   useEffect(() => {
     if (!mounted) return;
     if (!session) { router.replace("/"); return; }
-    fetch(`/api/users/${session.user.id}/memory`)
-      .then((r) => r.json())
+    api<MemorySummary>("/api/users/" + session.user.id + "/memory")
       .then((d) => {
-        const mem = d?.preferred_transport !== undefined ? d : d?.memory ?? session.user.memory;
-        setMemory(mem);
+        setMemory(d);
       })
       .catch(() => setMemory(session.user.memory));
   }, [session, router, mounted]);
@@ -42,16 +37,27 @@ export function ProfileView() {
   const user = session.user;
 
   const dnaItems = [
-    { label: "Preferred Transport", value: memory?.preferred_transport || "Train", pct: 88 },
-    { label: "Food Preference", value: memory?.food_preference || "Vegetarian", pct: 92 },
-    { label: "Budget Range", value: memory?.budget_range || "Mid-range", pct: 65 },
+    { label: "Preferred Transport", value: memory?.preferred_transport },
+    { label: "Food Preference", value: memory?.food_preference },
+    { label: "Budget Range", value: memory?.budget_range },
   ];
 
-  const tags = [
-    memory?.preferred_transport || "Train Travel",
-    memory?.food_preference || "Local Cuisine",
-    memory?.accommodation_type || "Budget Stay",
-  ];
+  async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      const data = await api<{memory: MemorySummary}>("/api/users/" + user.id + "/memory", {
+        preferred_transport: form.get("transport") || null,
+        food_preference: form.get("food") || null,
+      }, "PATCH");
+      writeSession({...session, user:{...user, memory:data.memory}});
+      setMemory(data.memory);
+      setIsEditing(false);
+    } catch {
+      alert("Could not save your preferences. Please try again.");
+    }
+  }
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--background)" }}>
@@ -62,11 +68,7 @@ export function ProfileView() {
         <section style={S.profileHeader} className="animate-fade-in">
           <div style={{ position: "relative" }}>
             <div style={S.avatarWrap}>
-              <img src={PROFILE_IMG} alt={user.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            </div>
-            <div style={S.premiumBadge}>
-              <span className="material-symbols-outlined" style={{ fontSize: 14, fontVariationSettings: "'FILL' 1" }}>verified</span>
-              Premium
+              <img src={HERO_IMG} alt="" style={{ width:"100%", height:"100%", objectFit:"cover" }} />
             </div>
           </div>
           <div style={{ textAlign: "center" }}>
@@ -89,7 +91,7 @@ export function ProfileView() {
         </section>
 
         {/* ── Bento Grid ── */}
-        <div style={S.bentoGrid}>
+        <div className="profile-grid" style={S.bentoGrid}>
           {/* Travel DNA Card */}
           <div style={S.dnaCard}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
@@ -102,17 +104,9 @@ export function ProfileView() {
                 <div key={item.label} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem", fontWeight: 600 }}>
                     <span style={{ color: "var(--on-surface-variant)" }}>{item.label}</span>
-                    <span style={{ color: "var(--primary)", fontWeight: 700 }}>{item.pct}% Match</span>
-                  </div>
-                  <div style={{ width: "100%", height: 8, background: "var(--surface-container)", borderRadius: 9999, overflow: "hidden" }}>
-                    <div style={{ width: `${item.pct}%`, height: "100%", background: "var(--primary)", borderRadius: 9999 }} />
+                    <span style={{ color: "var(--primary)", fontWeight: 700 }}>{item.value || "Not set"}</span>
                   </div>
                 </div>
-              ))}
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 32 }}>
-              {tags.map(tag => (
-                <span key={tag} style={S.tagChip}>{tag}</span>
               ))}
             </div>
           </div>
@@ -123,7 +117,7 @@ export function ProfileView() {
               <h3 style={{ fontSize: "1.5rem", fontWeight: 600 }}>Memory Notes</h3>
               <div style={S.aiBadge}>
                 <span className="material-symbols-outlined" style={{ fontSize: 14 }}>auto_awesome</span>
-                AI Personalization
+                Preferences
               </div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
@@ -134,26 +128,22 @@ export function ProfileView() {
                   </p>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 16 }}>
                     <span style={{ fontSize: "0.75rem", color: "var(--outline)" }}>Learned from trips</span>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <span className="material-symbols-outlined" style={{ fontSize: 16, color: "var(--outline)", cursor: "pointer" }}>toggle_on</span>
-                      <span className="material-symbols-outlined" style={{ fontSize: 16, color: "var(--outline)", cursor: "pointer" }}>delete</span>
-                    </div>
                   </div>
                 </div>
               ))}
               {(memory?.avoid ?? []).length === 0 && (memory?.feedback_notes ?? []).length === 0 && (
                 <div style={{ ...S.noteItem, gridColumn: "1 / -1", textAlign: "center" }}>
-                  <p style={{ color: "var(--outline)", fontStyle: "italic" }}>No memory notes yet. Start planning trips to build your AI profile!</p>
+                  <p style={{ color: "var(--outline)", fontStyle: "italic" }}>No memory notes yet. Start planning trips to build your profile!</p>
                 </div>
               )}
             </div>
           </div>
 
           {/* Trip History */}
-          <div style={S.historyCard}>
+          <div style={{...S.historyCard, overflowX:"auto"}}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 32 }}>
               <h3 style={{ fontSize: "1.5rem", fontWeight: 600 }}>Recent Itineraries</h3>
-              <button style={{ color: "var(--primary)", fontWeight: 700, fontSize: "0.875rem", cursor: "pointer" }}>View All History</button>
+
             </div>
             {memory?.past_trips && memory.past_trips.length > 0 ? (
               <table style={{ width: "100%", textAlign: "left", borderCollapse: "collapse" }}>
@@ -162,7 +152,7 @@ export function ProfileView() {
                     <th style={S.th}>DESTINATION</th>
                     <th style={S.th}>DATE</th>
                     <th style={S.th}>TYPE</th>
-                    <th style={S.th}>RATING</th>
+
                   </tr>
                 </thead>
                 <tbody>
@@ -174,14 +164,7 @@ export function ProfileView() {
                       </td>
                       <td style={S.td}>{trip.date}</td>
                       <td style={S.td}>
-                        <span style={S.statusBadge}>Completed</span>
-                      </td>
-                      <td style={S.td}>
-                        <div style={{ display: "flex", color: "var(--primary)" }}>
-                          {[1,2,3,4,5].map(s => (
-                            <span key={s} className="material-symbols-outlined" style={{ fontSize: 16, fontVariationSettings: s <= 4 ? "'FILL' 1" : "'FILL' 0" }}>star</span>
-                          ))}
-                        </div>
+                        <span style={S.statusBadge}>Planned</span>
                       </td>
                     </tr>
                   ))}
@@ -200,7 +183,7 @@ export function ProfileView() {
             </div>
             <div style={{ position: "relative", zIndex: 10, height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "0 48px", color: "#fff" }}>
               <h2 style={{ fontSize: "2rem", fontWeight: 700, marginBottom: 8 }}>Ready for your next trip?</h2>
-              <p style={{ fontSize: "1.125rem", opacity: 0.9, maxWidth: 500, marginBottom: 24 }}>Our AI has curated recommendations based on your Travel DNA.</p>
+              <p style={{ fontSize: "1.125rem", opacity: 0.9, maxWidth: 500, marginBottom: 24 }}>Use your preferences to plan another journey.</p>
               <button style={S.ctaBtn} onClick={() => router.push("/planner")}>
                 Explore Recommendations
               </button>
@@ -212,23 +195,14 @@ export function ProfileView() {
       {/* ── Edit Profile Modal ── */}
       {isEditing && (
         <div style={S.modalOverlay} onClick={() => setIsEditing(false)}>
-          <div style={S.modalContent} onClick={e => e.stopPropagation()}>
-            <h2 style={{ fontSize: "1.5rem", fontWeight: 700, marginBottom: 24, color: "var(--on-surface)" }}>Edit Profile & Settings</h2>
-            
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <div>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 8 }}>Name</label>
-                <input type="text" defaultValue={user.name} style={S.input} />
-              </div>
-              
-              <div>
-                <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 8 }}>Email</label>
-                <input type="email" defaultValue={user.email} style={S.input} disabled />
-              </div>
-
+          <form style={S.modalContent} onSubmit={saveProfile} onClick={e => e.stopPropagation()}>
+            <h2 style={{marginBottom:24}}>Travel preferences</h2>
+            <div style={{display:"grid",gap:16}}>
               <div>
                 <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 8 }}>Preferred Transport</label>
-                <select defaultValue={memory?.preferred_transport} style={S.input}>
+                <select name="transport" defaultValue={memory?.preferred_transport ?? ""} style={S.input}>
+                  <option value="">No preference</option>
+                  {["Metro","MTC Bus","Auto","Bike Taxi","MRTS","Walking","Cab"].map(v => <option key={v}>{v}</option>)}
                   <option value="Train">Train</option>
                   <option value="Flight">Flight</option>
                   <option value="Bus">Bus</option>
@@ -238,7 +212,9 @@ export function ProfileView() {
 
               <div>
                 <label style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 8 }}>Food Preference</label>
-                <select defaultValue={memory?.food_preference} style={S.input}>
+                <select name="food" defaultValue={memory?.food_preference ?? ""} style={S.input}>
+                  <option value="">No preference</option>
+                  <option>Jain</option>
                   <option value="Vegetarian">Vegetarian</option>
                   <option value="Non-Vegetarian">Non-Vegetarian</option>
                   <option value="Vegan">Vegan</option>
@@ -248,10 +224,10 @@ export function ProfileView() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, marginTop: 32 }}>
-              <button style={S.cancelBtn} onClick={() => setIsEditing(false)}>Cancel</button>
-              <button style={S.saveBtn} onClick={() => setIsEditing(false)}>Save Changes</button>
+              <button type="button" style={S.cancelBtn} onClick={() => setIsEditing(false)}>Cancel</button>
+              <button type="submit" style={S.saveBtn}>Save Changes</button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>

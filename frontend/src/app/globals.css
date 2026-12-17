@@ -655,3 +655,29 @@ textarea:focus {
   0% { opacity: 0; transform: translateY(-10px); }
   100% { opacity: 1; transform: translateY(0); }
 }
+:root { --font-heading: "Inter Variable"; --font-body: "Inter Variable"; }
+.page-content { min-width: 0; }
+@media (max-width:1200px) {
+  .planner-body { margin-right: auto !important; }
+}
+@media (max-width:850px) {
+  .login-grid { grid-template-columns: 1fr !important; }
+  .brand-side, .topnav { display: none !important; }
+  .mobile-logo { display: flex !important; }
+  .topbar { padding: 0 16px !important; }
+}
+@media (max-width:768px) {
+  .page-content { margin-left: 0 !important; }
+  .trip-form, .login-grid .glass-card { padding: 24px !important; }
+  .planner-body { padding: 0 14px !important; }
+}
+@media(max-width:840px){.profile-grid {display:flex !important;flex-direction:column}.profile-grid > div{min-width:0;overflow-wrap:anywhere}}
+
+.stay-card > div:first-child { flex-wrap: wrap; }
+.stay-card > div:first-child > div { min-width: min(100%, 172px); }
+.destination-name { overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .feedback-section { padding: 20px !important; }
+  .feedback-section > div:last-child { padding: 16px !important; }
+}
+:focus-visible { outline: 3px solid #0f9383; outline-offset: 3px; }

@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -184,3 +184,12 @@ graphify-out/cache/
 
 # Frontend local env
 frontend/.env.local
+.vercel
+.env*
+
+*.bak
+*.db-*
+.vercel/
+.env.*
+!.env.example
+frontend/out/

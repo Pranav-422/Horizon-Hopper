@@ -1,33 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ServiceMode, UserProfile } from "@/lib/types";
-import { writeSession, saveToken } from "@/lib/session";
+import { writeSession, clearSession, api } from "@/lib/session";
 
 /* ─── Stitch Coastal Slate images ─── */
-const HERO_IMG =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuBLwGCQZ_IyLgeoBC-wUSpAOJeOKf6QuMERQ_1b-ZTqePma_i90dXqc_vWYs69TJUwFL_lMYL5laLiB_fqtoXAlTRMVGHSLMBmI3Alyj2cICBNYA0nkGT7gKI6HX40-gy1M4ShrBWksPmw5HHwDUI3iz23HmqKoIuL5izalV5DxHFznRv5v32JM5koJMb7tPXVStH3MXeXWuTI7yZnTpA6YPSio9m_5JFqR2yfFHdRuAbZ7WLByfbZ8Pde7y0dm4RQ2j7-ivFA61rE";
+const HERO_IMG = "/assets/cities/mahabalipuram_2.jpg";
 
 
 /* ════════════════════════════════════════ */
 
 export function LoginScreen() {
   const router = useRouter();
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [authenticatedUser, setAuthenticatedUser] = useState<UserProfile | null>(null);
-
-  useEffect(() => {
-    fetch("/api/users")
-      .then((r) => r.json())
-      .then((d) => setUsers(d.users ?? []))
-      .catch(() => {});
-  }, []);
 
   const handleServiceSelect = useCallback(
     (mode: ServiceMode) => {
@@ -39,23 +29,18 @@ export function LoginScreen() {
   );
 
   const handleLogin = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
+    async (demo: boolean) => {
       setError("");
       setLoading(true);
       try {
-        const res = await fetch("/api/auth/login", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ username, password }),
-        });
-        if (!res.ok) { setError("Invalid username or password."); setLoading(false); return; }
-        const data = await res.json();
-        setAuthenticatedUser(data.user);
-        if (data.token) saveToken(data.token);
-        setError("");
+        clearSession();
+        const { user } = await api<{user: UserProfile}>(
+          demo ? "/api/auth/demo" : "/api/auth/login", demo ? {} : {username, password},
+        );
+        setAuthenticatedUser(user);
+        setPassword("");
       } catch {
-        setError("Connection failed. Is the backend running?");
+        setError(demo ? "Unable to start a session. Please try again." : "Sign-in failed. Check your login details.");
       } finally {
         setLoading(false);
       }
@@ -63,34 +48,19 @@ export function LoginScreen() {
     [username, password],
   );
 
-  const pickUser = useCallback((u: UserProfile) => {
-    setSelectedUser(u);
-    setUsername(u.id);
-    setPassword(u.id === "arjun" ? "arjun123" : u.id === "priya" ? "priya456" : "vikram789");
-  }, []);
-
   /* ── Service Mode Selector (post-login) ── */
   if (authenticatedUser) {
     return (
       <div style={S.page}>
         <div style={S.bgBlur1} />
         <div style={S.bgBlur2} />
-        {/* ── Top Nav for Service Mode ── */}
-        <header style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "24px 48px", display: "flex", justifyContent: "space-between", alignItems: "center", zIndex: 20 }}>
-          <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--on-surface)", letterSpacing: "-0.02em" }}>Horizon Hopper</div>
-          <div style={{ display: "flex", gap: 32, fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)" }}>
-            <span style={{ cursor: "pointer" }}>Help</span>
-            <span style={{ cursor: "pointer" }}>Safety</span>
-          </div>
-        </header>
-
         <main style={{ ...S.modeMain, maxWidth: 1000 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginBottom: 8 }}>
             <span className="material-symbols-outlined" style={{ fontSize: 40, color: "var(--primary)" }}>explore</span>
             <h1 style={{ fontSize: "2rem", fontWeight: 700, color: "var(--primary)", letterSpacing: "-0.04em" }}>Horizon Hopper</h1>
           </div>
           <p style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginBottom: 24, textTransform: "uppercase", letterSpacing: "0.1em" }}>
-            Welcome back, {authenticatedUser.name}
+            Welcome, {authenticatedUser.name}
           </p>
           <h2 style={{ fontSize: "2.5rem", fontWeight: 700, color: "var(--on-surface)", letterSpacing: "-0.03em", marginBottom: 8 }}>
             Choose Your Experience
@@ -99,11 +69,11 @@ export function LoginScreen() {
             Select how you want to travel today.
           </p>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 32 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 32 }}>
             {/* One Day Trip Card */}
             <div style={S.largeCard}>
               <div style={S.largeCardImgWrap}>
-                <img src="https://images.unsplash.com/photo-1524492412937-b28074a5d7da?auto=format&fit=crop&q=80&w=800" alt="City Transit" style={S.largeCardImg} />
+                <img src="/assets/cities/chennai_3.jpg" alt="City Transit" style={S.largeCardImg} />
                 <div style={S.largeCardGradient} />
                 <div style={S.largeCardIcon}>
                   <span className="material-symbols-outlined" style={{ fontSize: 20 }}>route</span>
@@ -115,11 +85,11 @@ export function LoginScreen() {
               </div>
               <div style={S.largeCardContent}>
                 <p style={{ fontSize: "0.9375rem", color: "var(--on-surface-variant)", lineHeight: 1.6, marginBottom: 24, minHeight: 60 }}>
-                  For the independent explorer. Access real-time transport suggestions, optimized walking paths through Mylapore, and local transit schedules across Chennai.
+                  Compare transport options for a day out, with estimated fares and travel times.
                 </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 32 }}>
-                  <div style={S.featureRow}><span className="material-symbols-outlined" style={S.featureIcon}>directions_bus</span><span style={S.featureText}>Smart Local Transit Sync</span></div>
-                  <div style={S.featureRow}><span className="material-symbols-outlined" style={S.featureIcon}>map</span><span style={S.featureText}>Offline Route Suggestions</span></div>
+                  <div style={S.featureRow}><span className="material-symbols-outlined" style={S.featureIcon}>directions_bus</span><span style={S.featureText}>Travel time and cost estimates</span></div>
+                  <div style={S.featureRow}><span className="material-symbols-outlined" style={S.featureIcon}>map</span><span style={S.featureText}>Route map</span></div>
                 </div>
                 <button style={S.largeCardBtn} onClick={() => handleServiceSelect("travel_only")}>
                   Begin Journey <span className="material-symbols-outlined" style={{ fontSize: 18 }}>arrow_forward</span>
@@ -130,7 +100,7 @@ export function LoginScreen() {
             {/* Full Experience Card */}
             <div style={S.largeCard}>
               <div style={S.largeCardImgWrap}>
-                <img src="https://images.unsplash.com/photo-1499793983690-e29da59ef1c2?auto=format&fit=crop&q=80&w=800" alt="Villa" style={S.largeCardImg} />
+                <img src="/assets/cities/ooty_1.jpg" alt="Villa" style={S.largeCardImg} />
                 <div style={S.largeCardGradient} />
                 <div style={S.largeCardIcon}>
                   <span className="material-symbols-outlined" style={{ fontSize: 20 }}>card_travel</span>
@@ -142,14 +112,14 @@ export function LoginScreen() {
               </div>
               <div style={S.largeCardContent}>
                 <p style={{ fontSize: "0.9375rem", color: "var(--on-surface-variant)", lineHeight: 1.6, marginBottom: 24, minHeight: 60 }}>
-                  Curated for the premium wayfarer. Includes boutique stays in Chengalpattu, VIP access to heritage landmarks, and a personalized 5-day itinerary.
+                  Combine your route with places to visit and suggestions for where to stay, based on your budget.
                 </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 32 }}>
                   <div style={S.featureRow}><span className="material-symbols-outlined" style={S.featureIcon}>bed</span><span style={S.featureText}>Curated Boutique Stays</span></div>
-                  <div style={S.featureRow}><span className="material-symbols-outlined" style={S.featureIcon}>local_activity</span><span style={S.featureText}>All-access Landmark Pass</span></div>
+                  <div style={S.featureRow}><span className="material-symbols-outlined" style={S.featureIcon}>local_activity</span><span style={S.featureText}>Local attractions</span></div>
                 </div>
                 <button style={{ ...S.largeCardBtn, background: "#0a192f" }} onClick={() => handleServiceSelect("full_package")}>
-                  Go Premium <span className="material-symbols-outlined" style={{ fontSize: 18 }}>workspace_premium</span>
+                  Plan a full trip <span className="material-symbols-outlined" style={{ fontSize: 18 }}>workspace_premium</span>
                 </button>
               </div>
             </div>
@@ -164,9 +134,9 @@ export function LoginScreen() {
     <div style={S.page}>
       <div style={S.bgBlur1} />
       <div style={S.bgBlur2} />
-      <main style={S.splitMain}>
+      <main className="login-grid" style={S.splitMain}>
         {/* Brand Side (desktop) */}
-        <div style={S.brandSide}>
+        <div className="brand-side" style={S.brandSide}>
           <div style={S.brandContent}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span className="material-symbols-outlined" style={{ fontSize: 40, color: "var(--primary)" }}>explore</span>
@@ -190,47 +160,27 @@ export function LoginScreen() {
         <div style={S.loginSide}>
           <div className="glass-card" style={S.loginCard}>
             {/* Mobile logo */}
-            <div style={S.mobileLogo}>
+            <div className="mobile-logo" style={S.mobileLogo}>
               <span className="material-symbols-outlined" style={{ fontSize: 32, color: "var(--primary)" }}>explore</span>
               <span style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--primary)", letterSpacing: "-0.04em" }}>Horizon Hopper</span>
             </div>
 
             <div style={{ marginBottom: 40 }}>
-              <h2 style={{ fontSize: "2rem", fontWeight: 700, color: "var(--on-surface)", marginBottom: 8 }}>Welcome back</h2>
-              <p style={{ color: "var(--on-surface-variant)" }}>Choose your traveler profile to continue.</p>
+              <h2 style={{ fontSize: "2rem", fontWeight: 700, color: "var(--on-surface)", marginBottom: 8 }}>Plan a trip</h2>
+              <p style={{ color: "var(--on-surface-variant)" }}>Explore Tamil Nadu with a private guest session.</p>
             </div>
 
-            {/* Profile Selector */}
-            {users.length > 0 && (
-              <div style={S.profileGrid}>
-                {users.map((u, i) => {
-                  const isActive = selectedUser?.id === u.id;
-                  return (
-                    <button key={u.id} style={S.profileBtn} onClick={() => pickUser(u)}>
-                      <div style={{
-                        width: 64, height: 64, borderRadius: 16, overflow: "hidden",
-                        border: isActive ? "2px solid var(--primary)" : "2px solid transparent",
-                        boxShadow: isActive ? "0 0 0 4px rgba(0,104,95,0.1)" : "var(--shadow-sm)",
-                        transform: isActive ? "scale(1.05)" : "scale(1)",
-                        transition: "all 0.2s ease",
-                        display: "flex", alignItems: "center", justifyContent: "center",
-                        background: isActive ? "var(--primary)" : "var(--surface-container-high)",
-                        color: isActive ? "#fff" : "var(--primary)",
-                        fontSize: "1.5rem", fontWeight: 700
-                      }}>
-                        {u.name.charAt(0)}
-                      </div>
-                      <span style={{ fontSize: "0.6875rem", fontWeight: 600, color: isActive ? "var(--primary)" : "var(--on-surface-variant)", textAlign: "center" }}>
-                        {u.name.split(" ")[0]}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
+            <button type="button" style={S.submitBtn} disabled={loading} onClick={() => handleLogin(true)}>
+              {loading ? "Starting…" : "Start planning"}
+              <span className="material-symbols-outlined">arrow_forward</span>
+            </button>
+            {error && <p role="alert" style={S.errorText}>{error}</p>}
+            <p style={{marginTop:20, color:"var(--on-surface-variant)", lineHeight:1.6}}>
+              Your last five trips stay in this tab until you sign out, close the tab or your session expires.
+            </p>
+            {process.env.NODE_ENV === "development" && <>
             {/* Login Form */}
-            <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+            <form onSubmit={e => {e.preventDefault(); handleLogin(false)}} style={{ display: "flex", flexDirection: "column", gap: 24 }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <label style={S.label}>Username</label>
                 <div style={S.inputWrap}>
@@ -253,12 +203,8 @@ export function LoginScreen() {
                 {loading ? "Signing in…" : "Sign In"}
                 {!loading && <span className="material-symbols-outlined" style={{ fontSize: 20 }}>arrow_forward</span>}
               </button>
-              {error && <p style={S.errorText}>{error}</p>}
             </form>
-
-            <p style={{ marginTop: 40, textAlign: "center", fontSize: "0.875rem", color: "var(--on-surface-variant)" }}>
-              Don&apos;t have an account? <span style={{ color: "var(--primary)", fontWeight: 700, cursor: "pointer" }} onClick={() => setError("Registration is currently invite-only. Please use a demo profile above.")}>Join the hopper</span>
-            </p>
+            </>}
           </div>
         </div>
       </main>
@@ -305,13 +251,6 @@ const S: Record<string, React.CSSProperties> = {
   },
   mobileLogo: {
     display: "none", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 40,
-  },
-  profileGrid: {
-    display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 24, marginBottom: 40,
-  },
-  profileBtn: {
-    display: "flex", flexDirection: "column" as const, alignItems: "center", gap: 8,
-    background: "none", border: "none", cursor: "pointer", transition: "all 0.2s",
   },
   label: { fontSize: "0.875rem", fontWeight: 600, color: "var(--on-surface-variant)", marginLeft: 4 },
   inputWrap: { position: "relative" as const },

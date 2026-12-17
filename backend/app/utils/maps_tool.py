@@ -12,7 +12,6 @@ PLACES_FILE = DATA_DIR / "chennai_places.csv"
 OFFICES_FILE = DATA_DIR / "offices.csv"
 
 ALIASES = {
-    "chengalpattu": "Mahabalipuram",
     "mahabs": "Mahabalipuram",
     "tnagar": "T. Nagar",
     "t nagar": "T. Nagar",
@@ -23,7 +22,7 @@ ALIASES = {
 
 def _normalize(text: str) -> str:
     lowered = " ".join((text or "").strip().lower().replace("-", " ").split())
-    return ALIASES.get(lowered, lowered)
+    return ALIASES.get(lowered, lowered).lower()
 
 
 def _read_csv(path: Path) -> list[dict]:
@@ -81,22 +80,6 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 def resolve_location(query: str) -> dict:
     normalized = _normalize(query)
-    candidates = load_place_index()
-
-    for row in candidates:
-        if _normalize(row["name"]) == normalized:
-            return row
-
-    for row in candidates:
-        if normalized in _normalize(row["name"]):
-            return row
-
-    for row in candidates:
-        if normalized in _normalize(row["area"]):
-            return row
-
-    title_query = query.strip().title() or "Unknown"
-    
     TN_CITIES_COORDS = {
         "Chennai": (13.0827, 80.2707),
         "Tambaram": (12.9249, 80.1100),
@@ -122,6 +105,25 @@ def resolve_location(query: str) -> dict:
         "Rameswaram": (9.2876, 79.3129),
         "Tiruvannamalai": (12.2253, 79.0747)
     }
+
+    for city, (lat, lon) in TN_CITIES_COORDS.items():
+        if city.lower() == normalized:
+            return dict(name=city, area=city, type="area", latitude=lat, longitude=lon, nearest_metro="NA")
+    candidates = load_place_index()
+
+    for row in candidates:
+        if _normalize(row["name"]) == normalized:
+            return row
+
+    for row in candidates:
+        if normalized in _normalize(row["name"]):
+            return row
+
+    for row in candidates:
+        if normalized in _normalize(row["area"]):
+            return row
+
+    title_query = query.strip().title() or "Unknown"
 
     lat, lon = 13.0827, 80.2707
     for city, coords in TN_CITIES_COORDS.items():
@@ -220,7 +222,7 @@ def get_location_snapshot(source: str, destination: str) -> dict:
 
     notes = []
     if distance_km > 25:
-        notes.append("Start early because this is a long Chennai corridor trip.")
+        notes.append("Allow extra time on longer routes.")
     if "OMR" in destination_info["area"] or "Siruseri" in destination_info["area"]:
         notes.append("Expect slower traffic on the OMR stretch during peak hours.")
     if source_info["nearest_metro"] != "NA" and destination_info["nearest_metro"] != "NA":

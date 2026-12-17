@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -113,7 +114,7 @@ def _migrate_legacy_users():
                 continue
 
             pw = info.get("password", "")
-            pw_hash = hash_password(pw) if pw else hash_password(uid)
+            pw_hash = hash_password(pw) if pw else hash_password(secrets.token_urlsafe(32))
 
             conn.execute(
                 "INSERT INTO users (id, name, avatar, password_hash) VALUES (?, ?, ?, ?)",
@@ -221,7 +222,7 @@ def save_user_memory(user_id: str, memory: dict):
         if not user:
             conn.execute(
                 "INSERT INTO users (id, name, avatar, password_hash) VALUES (?, ?, ?, ?)",
-                (user_id, user_id, "U", hash_password(user_id)),
+                (user_id, user_id, "U", hash_password(secrets.token_urlsafe(32))),
             )
 
         conn.execute(
@@ -287,4 +288,5 @@ def authenticate_user(username: str, password: str) -> dict | None:
 
 
 # ── Initialize on import ─────────────────────────────────────
-init_db()
+if not settings.STATELESS:
+    init_db()

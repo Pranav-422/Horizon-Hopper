@@ -1,15 +1,9 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "lh3.googleusercontent.com",
-        pathname: "/aida-public/**",
-      },
-    ],
-  },
-};
+const config: NextConfig = process.env.NODE_ENV === "development"
+  ? { async rewrites() {
+        return [{ source: "/api/:path*", destination: "http://127.0.0.1:8000/api/:path*" }];
+      } }
+  : { output: "export", outputFileTracingRoot: process.cwd() };
 
-export default nextConfig;
+export default config;

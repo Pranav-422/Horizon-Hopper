@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PlannerResponse, ServiceMode } from "@/lib/types";
-import { clearSession, readSession, writeSession, getAuthHeaders } from "@/lib/session";
+import { clearSession, readSession, writeSession, api } from "@/lib/session";
+import { stayImage } from "@/lib/stay-images";
 import { TravelMap } from "@/components/travel-map";
 import { SharedHeader } from "@/components/shared-header";
 
@@ -16,8 +17,6 @@ const PURPOSE_MAP: Record<string, string> = {
   interview: "Job Interview",
 };
 
-const HERO_IMG =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuBSxEl1dNwGtsbq49uVkNqUnWzpnp6y9n9TOAwe3S0RKOSNluSCscUqOIMjVDQH2-8K2A8aXRkcho-eqv8k4e0QjCbbcE-L4ntW51xnQnCiByEv_NPGqMIDJq5PCQrLO-VErrzhy6sR4iY-wr_Ba2QZY0l3XRmVaAQuFg3sFueRUX_wPP07IPEgbf6XrZJqswUH5yMOXT5YCBbOvT_yvUlf11ZgTE9l_VaaXLqVFP9TsVmcfBt8qR2GQhu9_kCWlkLiNXzy_G0SWrgg";
 const COAST_IMG = "/assets/cities/chennai_1.jpg";
 
 const TN_CITIES = [
@@ -50,14 +49,7 @@ const CITY_IMAGES: Record<string, string[]> = {
 };
 
 /* Fallback images (original generic TN images) */
-const DEFAULT_IMAGES = [
-  "/assets/tn_kanyakumari_1775842503202.png",
-  "/assets/tn_nilgiris_1775842577463.png",
-  "/assets/tn_shore_temple_1775842523313.png",
-  "/assets/tn_tea_estate_1775842468607.png",
-  "/assets/tn_temple_1775842404019.png",
-  "/assets/tn_waterfall_1775842541471.png",
-];
+const DEFAULT_IMAGES = CITY_IMAGES.chennai;
 
 function getCityImages(destination: string): string[] {
   const key = destination.split(",")[0].trim().toLowerCase();
@@ -87,7 +79,7 @@ export function PlannerDashboard() {
   useEffect(() => {
     if (!mounted) return;
     if (!session) router.replace("/");
-  }, [session, router]);
+  }, [mounted, session, router]);
 
   /* ── state ── */
   const [source, setSource] = useState("");
@@ -118,14 +110,12 @@ export function PlannerDashboard() {
   const handlePlan = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
+      setSatisfied(null);
       setPlanning(true);
       setResult(null);
       setSelectedCommuteIdx(null);
       try {
-        const res = await fetch("/api/trips/plan", {
-          method: "POST",
-          headers: { "content-type": "application/json", ...getAuthHeaders() },
-          body: JSON.stringify({
+        const data = await api<PlannerResponse>("/api/trips/plan", {
             user_id: userId,
             source,
             destination,
@@ -134,9 +124,7 @@ export function PlannerDashboard() {
             travel_time: travelTime,
             preferences,
             service_mode: serviceMode,
-          }),
         });
-        const data: PlannerResponse = await res.json();
         setResult(data);
         // Persist updated memory back to session
         if (session && data.memory) {
@@ -144,7 +132,7 @@ export function PlannerDashboard() {
         }
         setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth" }), 200);
       } catch {
-        alert("Failed to generate plan. Ensure the backend is running.");
+        alert("Could not generate a plan. Check your trip details and try again.");
       } finally {
         setPlanning(false);
       }
@@ -157,22 +145,18 @@ export function PlannerDashboard() {
     if (!result || !feedbackText.trim()) return;
     setRefining(true);
     try {
-      const res = await fetch("/api/trips/refine", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      const data = await api<PlannerResponse>("/api/trips/refine", {
           result: result.agent_result,
           feedback: feedbackText,
           trip_context: result.trip_context,
           service_mode: serviceMode,
-        }),
       });
-      const data: PlannerResponse = await res.json();
       setResult(data);
       // Persist updated memory back to session
       if (session && data.memory) {
         writeSession({ ...session, user: { ...session.user, memory: data.memory } });
       }
+      setSelectedCommuteIdx(null);
       setFeedbackText("");
     } catch {
       alert("Refinement failed.");
@@ -184,19 +168,16 @@ export function PlannerDashboard() {
   /* ── save feedback ── */
   const handleSaveFeedback = useCallback(
     async (isSatisfied: boolean) => {
-      setSatisfied(isSatisfied);
       try {
-        await fetch(`/api/users/${userId}/feedback`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
+        const data = await api<Pick<PlannerResponse, "memory">>("/api/users/" + userId + "/feedback", {
             feedback: feedbackText || (isSatisfied ? "Great trip!" : "Needs improvement"),
             section: "general",
             satisfied: isSatisfied,
-          }),
         });
+        if (session) writeSession({ ...session, user: { ...session.user, memory: data.memory } });
+        setSatisfied(isSatisfied);
       } catch {
-        /* silent */
+        alert("Feedback could not be saved. Try again.");
       }
     },
     [userId, feedbackText],
@@ -232,7 +213,7 @@ export function PlannerDashboard() {
           <div style={S.sidebarInner}>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {[
-                {icon:"dashboard",label:"Dashboard",active:true, onClick: () => {}},
+                {icon:"dashboard",label:"Dashboard",active:true, onClick: () => window.scrollTo({top:0,behavior:"smooth"})},
                 {icon:"map",label:"Itinerary", onClick: () => window.scrollTo({top: 800, behavior: "smooth"})},
                 {icon:"bookmark",label:"Saved", onClick: () => router.push("/profile")},
                 {icon:"settings",label:"Settings", onClick: () => router.push("/profile?edit=true")}
@@ -254,7 +235,7 @@ export function PlannerDashboard() {
         {/* Header rendered by SharedHeader above */}
 
       <main style={S.main}>
-        <div style={S.container}>
+        <div style={S.container} className="planner-body">
           {/* ── HERO ── */}
           <div style={S.heroWrap} className="animate-fade-in">
             <span style={S.heroLabel}>
@@ -262,13 +243,12 @@ export function PlannerDashboard() {
             </span>
             <h1 style={S.heroTitle}>Chart Your Course</h1>
             <p style={S.heroSub}>
-              Personalized itineraries for the discerning wayfarer. Explore
-              Chennai&apos;s heritage or Chengalpattu&apos;s serene landscapes.
+              Compare routes and plan your stops across Tamil Nadu. Fares and times are estimates. Confirm schedules before you travel.
             </p>
           </div>
 
           {/* ── FORM ── */}
-          <form onSubmit={handlePlan} style={S.formCard} className="animate-slide-up">
+          <form onSubmit={handlePlan} style={S.formCard} className="animate-slide-up trip-form">
             {/* Location grid */}
             <div style={S.formGrid2}>
               <div>
@@ -282,7 +262,7 @@ export function PlannerDashboard() {
                     required
                   >
                     {TN_CITIES.map((city) => (
-                      <option key={city} value={city} disabled={city.includes("Select")} style={{ background: "var(--surface-container-highest)", color: "var(--on-surface)" }}>
+                      <option key={city} value={city.includes("Select") ? "" : city} disabled={city.includes("Select")} style={{ background: "var(--surface-container-highest)", color: "var(--on-surface)" }}>
                         {city}
                       </option>
                     ))}
@@ -299,7 +279,7 @@ export function PlannerDashboard() {
                     onChange={(e) => setDestination(e.target.value)}
                   >
                     {TN_CITIES.map((city) => (
-                      <option key={city} value={city} disabled={city.includes("Select")} style={{ background: "var(--surface-container-highest)", color: "var(--on-surface)" }}>
+                      <option key={city} value={city.includes("Select") ? "" : city} disabled={city.includes("Select")} style={{ background: "var(--surface-container-highest)", color: "var(--on-surface)" }}>
                         {city}
                       </option>
                     ))}
@@ -385,7 +365,7 @@ export function PlannerDashboard() {
                 <textarea
                   style={S.textarea}
                   rows={4}
-                  placeholder="Tell us about your interests (e.g., temples, food, coastal drives...)"
+                  maxLength={600} placeholder="Tell us about your interests (e.g., temples, food, coastal drives...)"
                   value={preferences}
                   onChange={(e) => setPreferences(e.target.value)}
                 />
@@ -465,13 +445,13 @@ export function PlannerDashboard() {
             <div ref={resultRef} style={{ display: "flex", flexDirection: "column", gap: 48, marginTop: 48 }} className="stagger-children">
               {/* ── Hero Banner ── */}
               <div style={S.resultHero}>
-                <img src={HERO_IMG} alt="Destination" style={S.resultHeroImg} />
+                <img src={getCityImages(result.trip_context.destination)[0]} alt="Destination" style={S.resultHeroImg} />
                 <div style={S.resultHeroGradient} />
                 <div style={S.resultHeroContent}>
                   <span style={S.resultHeroTag}>
                     Intent: {result.intent.replace(/_/g, " ")}
                   </span>
-                  <h1 style={S.resultHeroTitle}>
+                  <h1 className="destination-name" style={S.resultHeroTitle}>
                     {result.trip_context.destination.split(",")[0].toUpperCase()}{" "}
                     <span style={{ opacity: 0.4 }}>&amp;</span> BEYOND
                   </h1>
@@ -641,15 +621,15 @@ export function PlannerDashboard() {
                                    {opt.duration && `${opt.duration} • `}{opt.price}
                                  </p>
                                </div>
-                               <button 
+                               <button
                                  onClick={(e) => {
                                     e.stopPropagation();
                                     setSelectedCommuteIdx(null);
                                  }}
-                                 style={{ 
-                                   background: "var(--surface-container)", 
-                                   border: "none", 
-                                   cursor: "pointer", 
+                                 style={{
+                                   background: "var(--surface-container)",
+                                   border: "none",
+                                   cursor: "pointer",
                                    color: "var(--primary)",
                                    width: 36,
                                    height: 36,
@@ -662,7 +642,7 @@ export function PlannerDashboard() {
                                  <span className="material-symbols-outlined" style={{ fontSize: 20 }}>close</span>
                                </button>
                             </div>
-                            
+
                             <div style={{ borderRadius: "var(--radius-xl)", overflow: "hidden", border: "1px solid rgba(10,25,49,0.08)", background: "var(--surface-container-low)" }}>
                                <TravelMap map={result.map} transportMode={opt.mode} />
                             </div>
@@ -681,15 +661,10 @@ export function PlannerDashboard() {
                   <h3 style={S.sectionTitle}>Stay Recommendations</h3>
                   <div style={S.stayGrid}>
                     {result.sections.stay.map((s, i) => (
-                      <div key={i} style={S.stayCard}>
+                      <div key={i} className="stay-card" style={S.stayCard}>
                         <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
-                          <img 
-                            src={`/assets/stays/${result.trip_context.destination.split(",")[0].toLowerCase().replace(/\s+/g, "")}_${
-                              s.type?.toLowerCase().includes("luxury") ? "luxury" :
-                              s.type?.toLowerCase().includes("premium") ? "premium" :
-                              s.type?.toLowerCase().includes("budget") ? "budget" :
-                              s.type?.toLowerCase().includes("hostel") ? "hostel" : "midrange"
-                            }_${(i % 3) + 1}.jpg`} 
+                          <img
+                            src={stayImage(result.trip_context.destination, s.type, i)}
                             alt={s.name}
                             style={{
                               width: 120,
@@ -697,10 +672,6 @@ export function PlannerDashboard() {
                               objectFit: "cover",
                               borderRadius: "var(--radius-lg)",
                               boxShadow: "var(--shadow-sm)"
-                            }}
-                            onError={(e) => {
-                               // Fallback if image not found
-                               e.currentTarget.src = "/assets/stays/chennai_midrange_1.jpg";
                             }}
                           />
                           <div style={{ flex: 1 }}>
@@ -752,9 +723,9 @@ export function PlannerDashboard() {
                         </div>
                         <div>
                           <h5 style={{ fontWeight: 800, fontSize: "1rem", color: "var(--primary)" }}>{a.name}</h5>
-                          {a.distance && (
+                          {(a.distance || a.best_time) && (
                             <p style={{ fontSize: "0.75rem", color: "var(--secondary)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", marginTop: 4 }}>
-                              {a.distance} · {a.best_time}
+                              {[a.distance, a.best_time].filter(Boolean).join(" · ")}
                             </p>
                           )}
                           {a.fit && (
@@ -784,14 +755,13 @@ export function PlannerDashboard() {
               )}
 
               {/* ── Feedback & Refine ── */}
-              <div style={S.feedbackSection}>
+              <div className="feedback-section" style={S.feedbackSection}>
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 24 }}>
                   <h3 style={{ fontSize: "2rem", fontWeight: 800, letterSpacing: "-0.02em", color: "var(--primary)" }}>
                     Feedback &amp; Refine
                   </h3>
                   <p style={{ color: "var(--secondary)", fontSize: "1.05rem", fontWeight: 500, lineHeight: 1.6, maxWidth: 420 }}>
-                    Help Horizon Hopper learn your taste. Your feedback shapes
-                    your next journey into a masterpiece.
+                    Ask for a specific option, such as buses only or temple visits. If there is no match, the original options stay visible.
                   </p>
                   <div style={{ display: "flex", gap: 16 }}>
                     <button
@@ -825,8 +795,8 @@ export function PlannerDashboard() {
                     Personalized Note
                   </label>
                   <textarea
-                    style={S.feedbackTextarea}
-                    placeholder="e.g. 'I prefer more nature spots than museums...'"
+                    maxLength={600} style={S.feedbackTextarea}
+                    placeholder="e.g. 'Show only buses'"
                     value={feedbackText}
                     onChange={(e) => setFeedbackText(e.target.value)}
                   />
@@ -867,11 +837,11 @@ export function PlannerDashboard() {
 function StarRating({ rating }: { rating: string }) {
   const num = parseFloat(rating);
   if (isNaN(num)) return <span>{rating} ★</span>;
-  
+
   const fullStars = Math.floor(num);
   const hasHalfStar = num % 1 >= 0.5;
   const emptyStars = 5 - fullStars - (hasHalfStar ? 1 : 0);
-  
+
   return (
     <div className="star-rating" title={rating}>
       <span style={{ marginRight: 6 }}>{rating}</span>
@@ -1051,7 +1021,7 @@ const S: Record<string, React.CSSProperties> = {
   },
   thumbLabel: { fontWeight: 900, fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--primary)" },
   feedbackFormWrap: {
-    flex: 1, minWidth: 280, background: "rgba(255,255,255,0.5)", backdropFilter: "blur(16px)",
+    flex: 1, minWidth: "min(100%,280px)", background: "rgba(255,255,255,0.5)", backdropFilter: "blur(16px)",
     padding: 32, borderRadius: "var(--radius-2xl)", display: "flex", flexDirection: "column", gap: 20,
     border: "1px solid rgba(255,255,255,0.8)",
   },

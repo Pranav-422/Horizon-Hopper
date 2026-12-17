@@ -2,44 +2,58 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Literal, Annotated
 
 from pydantic import BaseModel, Field
 
 
 # ── Auth ──────────────────────────────────────────────────────
 
+
+Text = Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")]
+Mode = Literal["travel_only", "full_package"]
+
+
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: Text
+    password: str = Field(min_length=1, max_length=72)
 
-
-# ── Trip Planning ─────────────────────────────────────────────
 
 class TripPlanRequest(BaseModel):
-    user_id: str = "guest"
-    source: str
-    destination: str
-    purpose: str
-    budget: str = ""
-    travel_time: str = ""
-    preferences: str = ""
-    service_mode: str = "full_package"
+    user_id: Text = "guest"
+    source: Text
+    destination: Text
+    purpose: Text
+    budget: str = Field(default="", max_length=40)
+    travel_time: str = Field(default="", max_length=80)
+    preferences: str = Field(default="", max_length=600)
+    service_mode: Mode = "full_package"
+
+
+class RefineResult(BaseModel):
+    intent: Text
+    commute_options: str = Field(max_length=16000)
+    stay_options: str = Field(max_length=16000)
+    attractions: str = Field(max_length=16000)
+    final_itinerary: str = Field(max_length=24000)
 
 
 class TripRefineRequest(BaseModel):
-    result: dict
-    feedback: str
-    trip_context: dict
-    service_mode: str = "full_package"
+    result: RefineResult
+    feedback: str = Field(min_length=1, max_length=600, pattern=r"\S")
+    trip_context: TripPlanRequest
+    service_mode: Mode = "full_package"
 
-
-# ── Feedback ──────────────────────────────────────────────────
 
 class FeedbackRequest(BaseModel):
-    feedback: str
-    section: str = "general"
+    feedback: str = Field(min_length=1, max_length=600, pattern=r"\S")
+    section: Text = "general"
     satisfied: bool = True
+
+
+class Preferences(BaseModel):
+    preferred_transport: Text | None = None
+    food_preference: Text | None = None
 
 
 # ── Response sub-models ──────────────────────────────────────

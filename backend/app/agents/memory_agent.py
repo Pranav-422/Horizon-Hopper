@@ -33,11 +33,12 @@ _TRANSPORT_KEYWORDS = {
     "walk": "Walking",
 }
 _FOOD_KEYWORDS = {
+    "non-vegetarian": "Non-Vegetarian",
+    "non-veg": "Non-Vegetarian",
+    "vegan": "Vegan",
     "veg": "Vegetarian",
     "vegetarian": "Vegetarian",
-    "non-veg": "Non-Vegetarian",
     "nonveg": "Non-Vegetarian",
-    "vegan": "Vegan",
     "jain": "Jain",
 }
 _STAY_KEYWORDS = {
@@ -63,15 +64,15 @@ def _extract_preferences(text: str) -> dict:
         "accommodation_type": None,
     }
     for keyword, value in _TRANSPORT_KEYWORDS.items():
-        if keyword in lower:
+        if re.search(r"\b" + re.escape(keyword) + r"\b", lower):
             result["preferred_transport"] = value
             break
     for keyword, value in _FOOD_KEYWORDS.items():
-        if keyword in lower:
+        if re.search(r"\b" + re.escape(keyword) + r"\b", lower):
             result["food_preference"] = value
             break
     for keyword, value in _STAY_KEYWORDS.items():
-        if keyword in lower:
+        if re.search(r"\b" + re.escape(keyword) + r"\b", lower):
             result["accommodation_type"] = value
             break
     result["avoid"] = [keyword for keyword in _AVOID_KEYWORDS if keyword in lower]

@@ -1,0 +1,23 @@
+{
+  "framework": null,
+  "installCommand": "npm ci --prefix frontend --no-fund",
+  "buildCommand": "npm run build --prefix frontend",
+  "outputDirectory": "frontend/out",
+  "cleanUrls": true,
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "backend/{app/**,data/**,main.py}",
+      "excludeFiles": "frontend/**",
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }],
+  "headers": [
+    { "source": "/api/(.*)", "headers": [{ "key": "Cache-Control", "value": "private, no-store" }] },
+    { "source": "/(.*)", "headers": [
+      { "key": "X-Content-Type-Options", "value": "nosniff" },
+      { "key": "X-Frame-Options", "value": "DENY" },
+      { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+    ]}
+  ]
+}

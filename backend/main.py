@@ -3,7 +3,6 @@
 import logging
 import os
 import sys
-import traceback
 
 # Ensure the backend directory is on sys.path so `app.*` imports work
 # regardless of the working directory used to launch the server.
@@ -16,7 +15,6 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(_BACKEND_DIR, ".env"))
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import router
@@ -38,16 +36,6 @@ app = FastAPI(
     version="3.0.0",
 )
 
-# Allow the Next.js frontend (and any dev origin) to call us
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
 # ── Global error handler ─────────────────────────────────────
 
 @app.exception_handler(Exception)
@@ -64,7 +52,7 @@ async def global_exception_handler(request: Request, exc: Exception):
         status_code=500,
         content={
             "error": "Internal server error",
-            "detail": str(exc) if os.getenv("DEBUG") else "Something went wrong",
+            "detail": "Something went wrong",
         },
     )
 
@@ -72,6 +60,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 app.include_router(router)
 
 
+@app.get("/api/health")
 @app.get("/")
 def health():
     return {"status": "ok", "service": "horizon-hopper-backend", "version": "3.0.0"}

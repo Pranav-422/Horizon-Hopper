@@ -34,7 +34,7 @@ from app.utils.maps_tool import haversine_km, load_place_index, resolve_location
 # ── Commute parser ────────────────────────────────────────────
 
 _COMMUTE_RE = re.compile(
-    r"^\d+\.\s*(?P<mode>[^:]+?):\s*(?P<dur>\d+)\s*min\s*\|\s*INR\s*(?P<price>\d+)\.?\s*(?P<rest>.*)",
+    r"^\d+\.\s*(?P<mode>[^:]+?):\s*(?P<dur>\d+(?:\.\d+)?)\s*(?P<unit>min|hrs)\s*\|\s*INR\s*(?P<price>\d+(?:-\d+)?)\.?\s*(?P<rest>.*)",
     re.IGNORECASE,
 )
 
@@ -57,7 +57,7 @@ def _parse_commute(raw: str) -> CommuteSections:
             items.append(
                 CommuteItem(
                     mode=m.group("mode").strip(),
-                    duration=f"{m.group('dur')} min",
+                    duration=f"{m.group('dur')} {m.group('unit')}",
                     price=f"INR {m.group('price')}",
                     summary=m.group("rest").strip(),
                 )
@@ -95,7 +95,7 @@ def _parse_stay(raw: str) -> list[StayItem]:
                 StayItem(
                     name=m.group("name").strip(),
                     area=m.group("area").strip(),
-                    price=m.group("price").strip(),
+                    price=m.group("price").strip().lstrip("₹"),
                     rating=m.group("rating").strip(),
                     details=details,
                     type=m.group("type").strip() if m.group("type") else "General",
@@ -120,6 +120,14 @@ def _parse_attractions(raw: str) -> list[AttractionItem]:
     for line in raw.splitlines():
         line = line.strip()
         if not line:
+            continue
+        if " | Best time: " in line and _ATTR_SIMPLE_RE.match(line):
+            parts = line.split(" | ")
+            items.append(AttractionItem(
+                name=parts[0].split(". ", 1)[-1], distance="",
+                best_time=next(x[11:] for x in parts if x.startswith("Best time: ")),
+                fit=" · ".join(parts[1:5]),
+            ))
             continue
         m = _ATTR_RE.match(line)
         if m:
@@ -227,7 +235,7 @@ def _to_memory_summary(mem: dict) -> MemorySummary:
         avoid=mem.get("avoid", []),
         feedback_notes=mem.get("feedback_notes", []),
         past_trips=mem.get("past_trips", []),
-        trip_count=len(mem.get("past_trips", [])),
+        trip_count=mem.get("trip_count", len(mem.get("past_trips", []))),
     )
 
 

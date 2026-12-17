@@ -9,7 +9,8 @@ FOOD_HINTS = {
 
 
 def get_stay_options(destination, budget, preferences, intent):
-    veg_only = "veg" in (preferences or "").lower()
+    diet = (preferences or "").lower().replace("non-veg", "").replace("nonveg", "")
+    veg_only = "veg" in diet
     picks = recommend_hotels(destination, budget, preferences, intent)
     if not picks:
         return "No stay options found in the bundled dataset."

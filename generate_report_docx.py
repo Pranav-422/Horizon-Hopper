@@ -501,15 +501,15 @@ add_table(
 #  13. RUNNING THE APP
 # ═══════════════════════════════════════════
 heading("13. Running the Application", level=1)
-para("Prerequisites: Python 3.12+, Node.js 18+, Groq API Key (free tier)", bold=True)
+para("Use Python 3.12 and Node.js 24 locally. Groq is optional.", bold=True)
 
-heading("Demo Accounts", level=2)
+heading("Guest access", level=2)
 add_table(
-    ["Username", "Password", "Profile"],
+    ["Step", "Action", "Result"],
     [
-        ["arjun", "arjun123", "Business traveler, vegetarian"],
-        ["priya", "priya456", "Leisure explorer, budget-conscious"],
-        ["vikram", "vikram789", "Student backpacker"],
+        ["1", "Start planning", "Open a guest session"],
+        ["2", "Choose a mode", "Day trip or full trip"],
+        ["3", "Select two cities", "Generate a trip plan"],
     ],
 )
 

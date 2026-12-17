@@ -1,5 +1,7 @@
 """Centralized application settings — loaded from .env + environment."""
 
+import os
+import secrets
 from pathlib import Path
 from pydantic_settings import BaseSettings
 
@@ -15,7 +17,8 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "llama-3.3-70b-versatile"
 
     # ── JWT Auth ──
-    JWT_SECRET: str = "horizon-hopper-secret-change-in-prod"
+    JWT_SECRET: str = ""
+    STATELESS: bool = os.getenv("VERCEL") == "1"
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_HOURS: int = 24
 
@@ -31,6 +34,10 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+if not settings.JWT_SECRET and not settings.STATELESS:
+    settings.JWT_SECRET = secrets.token_urlsafe(48)
+if len(settings.JWT_SECRET) < 32:
+    raise RuntimeError("Set JWT_SECRET to a random value of at least 32 characters")
 
 # ── Backward-compatible module-level exports ──────────────────
 # Existing agents import these directly:
