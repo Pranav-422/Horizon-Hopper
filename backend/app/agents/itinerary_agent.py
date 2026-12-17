@@ -1,12 +1,12 @@
 """Itinerary agent — uses Groq LLM to generate a rich, personalised itinerary."""
 
-from app.core.config import GROQ_API_KEY, MODEL
+import logging
+
+from app.core.config import MODEL
+from app.utils.llm import get_llm_client
 from app.utils.weather_tool import seasonal_advisory
 
-try:
-    from groq import Groq
-except Exception:
-    Groq = None
+logger = logging.getLogger("horizon_hopper")
 
 
 def _build_itinerary_groq(
@@ -14,7 +14,8 @@ def _build_itinerary_groq(
     attractions, budget, travel_time, preferences
 ) -> str | None:
     """Call Groq LLM to produce a human-quality itinerary."""
-    if not GROQ_API_KEY or Groq is None:
+    client = get_llm_client()
+    if client is None:
         return None
 
     weather = seasonal_advisory(destination)
@@ -63,7 +64,6 @@ Keep the response under 400 words.  Do NOT use markdown headers (no # symbols).
 Use plain text with numbered sections and bullet points."""
 
     try:
-        client = Groq(api_key=GROQ_API_KEY)
         response = client.chat.completions.create(
             model=MODEL,
             temperature=0.7,
@@ -75,7 +75,7 @@ Use plain text with numbered sections and bullet points."""
         )
         return (response.choices[0].message.content or "").strip()
     except Exception as exc:
-        print(f"[itinerary_agent] Groq call failed: {exc}")
+        logger.warning("itinerary_agent Groq call failed: %s", type(exc).__name__)
         return None
 
 

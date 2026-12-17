@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ServiceMode, UserProfile } from "@/lib/types";
-import { writeSession, clearSession, api } from "@/lib/session";
+import { writeSession, clearSession, api, requestMessage } from "@/lib/session";
 
 /* ─── Stitch Coastal Slate images ─── */
 const HERO_IMG = "/assets/cities/mahabalipuram_2.jpg";
@@ -39,8 +39,8 @@ export function LoginScreen() {
         );
         setAuthenticatedUser(user);
         setPassword("");
-      } catch {
-        setError(demo ? "Unable to start a session. Please try again." : "Sign-in failed. Check your login details.");
+      } catch (error) {
+        setError(requestMessage(error, demo ? "Unable to start a session. Please try again." : "Sign-in failed. Check your login details."));
       } finally {
         setLoading(false);
       }

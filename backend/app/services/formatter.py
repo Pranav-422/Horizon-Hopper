@@ -34,9 +34,15 @@ from app.utils.maps_tool import haversine_km, load_place_index, resolve_location
 # ── Commute parser ────────────────────────────────────────────
 
 _COMMUTE_RE = re.compile(
-    r"^\d+\.\s*(?P<mode>[^:]+?):\s*(?P<dur>\d+(?:\.\d+)?)\s*(?P<unit>min|hrs)\s*\|\s*INR\s*(?P<price>\d+(?:-\d+)?)\.?\s*(?P<rest>.*)",
+    r"^\d+\.\s*(?P<mode>[^:]+?):\s*(?P<dur>\d{1,6}(?:\.\d{1,6})?)\s*(?P<unit>min|mins|minutes|hr|hrs|hours?)\s*\|\s*"
+    r"(?:INR|Rs\.?|₹)\s*(?P<price>[\d,]+(?:\s*[-–]\s*[\d,]+)?)\.?\s*(?P<rest>.*)",
     re.IGNORECASE,
 )
+
+
+def _duration_minutes(value: str, unit: str) -> int:
+    amount = float(value)
+    return round(amount * 60) if unit.lower().startswith("h") else round(amount)
 
 _TRAFFIC_RE = re.compile(r"Traffic outlook:\s*(?P<outlook>.+)", re.IGNORECASE)
 
@@ -57,8 +63,8 @@ def _parse_commute(raw: str) -> CommuteSections:
             items.append(
                 CommuteItem(
                     mode=m.group("mode").strip(),
-                    duration=f"{m.group('dur')} {m.group('unit')}",
-                    price=f"INR {m.group('price')}",
+                    duration=f"{_duration_minutes(m.group('dur'), m.group('unit'))} min",
+                    price=f"INR {m.group('price').replace(' ', '')}",
                     summary=m.group("rest").strip(),
                 )
             )
@@ -95,7 +101,7 @@ def _parse_stay(raw: str) -> list[StayItem]:
                 StayItem(
                     name=m.group("name").strip(),
                     area=m.group("area").strip(),
-                    price=m.group("price").strip().lstrip("₹"),
+                    price=m.group("price").strip(),
                     rating=m.group("rating").strip(),
                     details=details,
                     type=m.group("type").strip() if m.group("type") else "General",
@@ -112,7 +118,30 @@ _ATTR_RE = re.compile(
     re.IGNORECASE,
 )
 
+# CSV format: "1. Name [Category] | Free entry | ... | Best time: X | notes | Good fit for Y"
+_ATTR_CSV_RE = re.compile(
+    r"^\d+\.\s*(?P<name>[^|\[]+?)\s*(?:\[(?P<cat>[^\]]+)\])?\s*\|(?P<rest>.*)$"
+)
+
 _ATTR_SIMPLE_RE = re.compile(r"^\d+\.\s*(?P<name>.+)")
+
+
+def _parse_csv_attraction(line: str) -> AttractionItem | None:
+    m = _ATTR_CSV_RE.match(line)
+    if not m:
+        return None
+    parts = [p.strip() for p in m.group("rest").split("|") if p.strip()]
+    best_time = next((p.split(":", 1)[1].strip() for p in parts if p.lower().startswith("best time:")), "")
+    fit = next((p for p in parts if p.lower().startswith("good fit")), "")
+    details = [p for p in parts if not p.lower().startswith(("best time", "good fit"))]
+    category = m.group("cat")
+    summary = " · ".join(([category] if category else []) + details)
+    return AttractionItem(
+        name=m.group("name").strip(),
+        distance="",
+        best_time=best_time,
+        fit=f"{summary}. {fit}".strip(". ") if summary else fit,
+    )
 
 
 def _parse_attractions(raw: str) -> list[AttractionItem]:
@@ -120,14 +149,6 @@ def _parse_attractions(raw: str) -> list[AttractionItem]:
     for line in raw.splitlines():
         line = line.strip()
         if not line:
-            continue
-        if " | Best time: " in line and _ATTR_SIMPLE_RE.match(line):
-            parts = line.split(" | ")
-            items.append(AttractionItem(
-                name=parts[0].split(". ", 1)[-1], distance="",
-                best_time=next(x[11:] for x in parts if x.startswith("Best time: ")),
-                fit=" · ".join(parts[1:5]),
-            ))
             continue
         m = _ATTR_RE.match(line)
         if m:
@@ -139,6 +160,10 @@ def _parse_attractions(raw: str) -> list[AttractionItem]:
                     fit=m.group("fit").strip(),
                 )
             )
+            continue
+        csv_item = _parse_csv_attraction(line)
+        if csv_item:
+            items.append(csv_item)
         else:
             m2 = _ATTR_SIMPLE_RE.match(line)
             if m2:

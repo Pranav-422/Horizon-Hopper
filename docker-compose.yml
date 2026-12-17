@@ -1,0 +1,30 @@
+# Production-like local stack:  docker compose up --build
+# Requires backend/.env (see backend/.env.example) with ENV=production,
+# JWT_SECRET and CORS_ORIGINS set.
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: ./backend/.env
+    environment:
+      ENV: production
+      DB_PATH: /data/horizon_hopper.db
+    volumes:
+      - hh-data:/data
+    # Not published: only the frontend proxy talks to it.
+    expose:
+      - "8000"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:3000:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  hh-data:

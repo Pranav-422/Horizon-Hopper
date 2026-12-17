@@ -4,7 +4,7 @@
 
 **Release assessment** — Suitable for a guest demo with sample data. Prioritize route accuracy and persistent account design before using it for real bookings or private travel records.
 
-## Changes in this release
+## Changes in the initial Vercel release
 
 | Priority | Original issue | Change |
 | --- | --- | --- |
@@ -20,17 +20,12 @@
 
 ## Recommended next changes
 
-1. **Validate travel times before public promotion.** In `backend/app/utils/maps_tool.py` the fixed 3.4 minutes per straight-line kilometre gives unrealistic long-distance estimates. The live Chennai–Madurai example showed 1,475 minutes by bus. Replace the multiplier with road routing and current operator timetables. Clearly flag missing services, out-of-budget hotels and sample images. Verify image rights before commercial use.
+1. **Verify estimated routes against operator data.** The merged code now uses separate city and highway speeds and resolves common city aliases. The Chennai–Madurai sample bus estimate changed from 1,475 to 606 minutes. These are model outputs. Add current timetables and verify commercial image rights.
 2. **Decide how to handle private accounts.** Use a managed database, authenticated identity, retention controls and revocable sessions for durable profiles. Guest data currently includes five recent trip summaries and three feedback notes in a signed, readable browser token. This is unsuitable for sensitive information. Rotate any real passwords reused from the original sample credentials and review any earlier shared copies of the backup.
-3. **Protect public endpoints before enabling Groq.** Add per-client limits, quotas, timeouts and spending alerts. Document which trip fields leave the app. No Groq key was configured in this deployment. Core planning and basic filters use bundled data and rules. Maps and some attraction lookups depend on external services.
+3. **Protect public endpoints before enabling Groq.** The merge adds per-process request limits and Groq timeouts. Add shared quotas and spending alerts. Document which trip fields leave the app. No Groq key was configured in this deployment. Core planning and basic filters use bundled data and rules. Maps and some attraction lookups depend on external services.
 4. **Return structured data from the agents.** Replace text parsing in `backend/app/services/formatter.py` with typed results for price, duration, route and data provenance. Add tests for missing schedules, complex constraints and conflicting preferences.
-5. **Automate release checks.** Add continuous integration for clean installs, Python dependency scanning, TypeScript checks, backend tests and a browser journey at desktop and mobile widths. Pin the tested Python dependency graph and update the test client when moving off its deprecated HTTPX integration.
+5. **Expand automation.** The repository includes build, test, container and secret checks. Add Python dependency scanning, mobile browser tests and cross-instance rate limits.
 
 ## Verification
 
-- The shipped test suite passed all 40 tests. Starlette emitted one test-client deprecation warning.
-- The frontend built locally and on Vercel. The final production API returned working full-package and travel-only results. A buses-only refinement reduced four options to one and a second guest received HTTP 403 when requesting the first guest's history.
-- Browser checks covered starting a guest session, planning Chennai to Madurai, viewing history, saving Train and Vegan preferences and signing out.
-- The ZIP passed its integrity check. Its runtime files match the staged final release. The original archive remains unchanged.
-
-This was a source review and functional check. The npm audit covers the JavaScript dependency tree. It does not certify the API, third-party datasets, travel times or Python dependency chain.
+The merged API suite has 63 tests, including stateless sessions, identity checks, profile isolation, refinement, rate limits, production settings and trip estimates. Production builds use the Next.js static export and the Python function. The frontend audit covers the JavaScript dependency tree. It does not certify the API, third-party datasets, estimates or Python dependencies.

@@ -22,6 +22,10 @@ from app.core.security import create_token
 client = TestClient(app)
 
 def auth(uid):
+    if uid == "guest":
+        demo = client.post("/api/auth/demo", json={})
+        assert demo.status_code == 200
+        return {"Authorization": "Bearer " + demo.json()["token"]}
     return {"Authorization": "Bearer " + create_token(uid)}
 
 
@@ -144,12 +148,12 @@ class TestUserMemory:
         assert data["preferred_transport"] == "Cab"
 
     def test_guest_memory(self):
-        res = client.get("/api/users/guest/memory", headers=auth("guest"))
+        demo = client.post("/api/auth/demo").json()
+        uid = demo["user"]["id"]
+        res = client.get(f"/api/users/{uid}/memory", headers={"Authorization": "Bearer "+demo["token"]})
         assert res.status_code == 200
-        data = res.json()
-        # Guest should have default/empty memory
-        assert isinstance(data["avoid"], list)
-        assert isinstance(data["past_trips"], list)
+        assert res.json()["past_trips"] == []
+        assert res.json()["avoid"] == []
 
     def test_memory_structure(self):
         res = client.get("/api/users/vikram/memory", headers=auth("vikram"))

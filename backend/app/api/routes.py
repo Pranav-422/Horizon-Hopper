@@ -9,8 +9,9 @@ from app.agents.location_agent import get_location_info
 from app.agents.memory_agent import authenticate, load_user_memory, _extract_preferences
 from app.agents.single_call_agent import run_single_call
 from app.core.config import settings
-from app.core.security import create_token, decode_token
-from app.db.database import save_user_memory
+from app.core.security import create_token, decode_token, login_limiter, plan_limiter
+from app.db.database import save_user_memory, get_user
+from app.utils.maps_tool import UnknownLocationError, resolve_location_strict
 from app.models.schemas import FeedbackRequest, LoginRequest, Preferences, TripPlanRequest, TripRefineRequest
 from app.services.formatter import format_planner_response, _to_memory_summary
 from app.services.orchestrator import run_planner
@@ -23,6 +24,8 @@ def session(request: Request) -> dict:
     token = decode_token(auth[7:]) if auth.startswith("Bearer ") else None
     if not token or (settings.STATELESS and not token.get("demo")):
         raise HTTPException(401, "Start a new session")
+    if not token.get("demo") and not get_user(token["sub"]):
+        raise HTTPException(401, "Account no longer exists")
     return token
 
 
@@ -46,7 +49,7 @@ def save(user, mem):
     return {"token": create_token(user["sub"], {"demo": True, "memory": mem})}
 
 
-@router.post("/auth/demo")
+@router.post("/auth/demo", dependencies=[Depends(login_limiter)])
 def start_demo():
     uid = "demo-" + uuid4().hex
     mem = _to_memory_summary({}).model_dump()
@@ -54,7 +57,7 @@ def start_demo():
             **save({"sub": uid, "demo": True}, mem)}
 
 
-@router.post("/auth/login")
+@router.post("/auth/login", dependencies=[Depends(login_limiter)])
 def login(body: LoginRequest):
     if settings.STATELESS:
         raise HTTPException(403, "Account login requires a configured accounts database")
@@ -63,6 +66,13 @@ def login(body: LoginRequest):
         raise HTTPException(401, "Invalid username or password")
     user["memory"] = _to_memory_summary(load_user_memory(user["id"])).model_dump()
     return {"user": user, "token": create_token(user["id"])}
+
+
+@router.get("/auth/me")
+def me(user=Depends(session)):
+    profile = ({"id": user["sub"], "name": "Traveler", "avatar": "T"}
+               if user.get("demo") else get_user(user["sub"]))
+    return {**profile, "memory": _to_memory_summary(memory(user))}
 
 
 @router.get("/users/{user_id}/memory")
@@ -90,23 +100,27 @@ def save_feedback(body: FeedbackRequest, user=Depends(owner)):
 def context(body, user):
     if body.user_id not in ("guest", user["sub"]):
         raise HTTPException(403, "Mismatched traveler")
-    return body.model_dump(exclude={"user_id", "service_mode"})
+    args = body.model_dump(exclude={"user_id", "service_mode"})
+    for key in ("source", "destination"):
+        try:
+            args[key] = resolve_location_strict(args[key])["name"]
+        except UnknownLocationError as exc:
+            raise HTTPException(422, f"Unknown location: {exc.query}. Choose a supported city or Chennai area.") from None
+    return args
 
 
-@router.post("/trips/plan")
+@router.post("/trips/plan", dependencies=[Depends(plan_limiter)])
 def plan_trip(body: TripPlanRequest, user=Depends(session)):
     args = context(body, user)
     extra = {}
     if user.get("demo"):
         mem = memory(user)
         result = run_single_call(**args, memory=mem, service_mode=body.service_mode)
-        for key, value in _extract_preferences(body.preferences).items():
+        for key, value in _extract_preferences(body.preferences, body.budget).items():
             if value:
                 mem[key] = value
-        if body.budget:
-            mem["budget_range"] = body.budget
         trip = {"date": datetime.now(timezone.utc).date().isoformat(),
-                "intent": result["intent"], "input": f"{body.source} to {body.destination}"[:64]}
+                "intent": result["intent"], "input": f"{args['source']} to {args['destination']}"[:64]}
         mem["past_trips"] = [trip, *mem["past_trips"]][:5]
         mem["trip_count"] += 1
         result["memory"] = mem
@@ -117,7 +131,7 @@ def plan_trip(body: TripPlanRequest, user=Depends(session)):
                                      service_mode=body.service_mode), **extra}
 
 
-@router.post("/trips/refine")
+@router.post("/trips/refine", dependencies=[Depends(plan_limiter)])
 def refine_trip(body: TripRefineRequest, user=Depends(session)):
     args = context(body.trip_context, user)
     result = body.result.model_dump()

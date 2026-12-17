@@ -23,10 +23,16 @@ export function clearSession() {
   sessionStorage.removeItem(TOKEN);
 }
 
+export class ApiError extends Error {}
+
+export function requestMessage(error: unknown, fallback: string) {
+  return error instanceof ApiError ? error.message : fallback;
+}
+
 export async function api<T>(path: string, body?: unknown, method = body ? "POST" : "GET"): Promise<T> {
   const token = sessionStorage.getItem(TOKEN);
   const res = await fetch(path, {
-    method, cache: "no-store",
+    method, cache: "no-store", signal: AbortSignal.timeout(55000),
     headers: {
       "Content-Type": "application/json",
       ...(token ? {Authorization: "Bearer " + token} : {}),
@@ -37,6 +43,14 @@ export async function api<T>(path: string, body?: unknown, method = body ? "POST
     if (res.status === 401 && !path.startsWith("/api/auth/")) {
       clearSession();
       window.location.replace("/");
+    }
+    if (res.status === 429) {
+      const seconds = Number(res.headers.get("Retry-After")) || 60;
+      throw new ApiError("Too many requests. Try again in " + seconds + " seconds.");
+    }
+    if (res.status === 422) {
+      const detail = (await res.json().catch(() => null))?.detail;
+      throw new ApiError(typeof detail === "string" ? detail : "Check the values in the form and try again.");
     }
     throw new Error("Request failed (" + res.status + ")");
   }

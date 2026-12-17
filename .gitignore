@@ -193,3 +193,6 @@ frontend/.env.local
 .env.*
 !.env.example
 frontend/out/
+
+*.tsbuildinfo
+backend/memory/

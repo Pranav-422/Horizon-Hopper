@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Optional, Literal, Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 # ── Auth ──────────────────────────────────────────────────────
 
 
 Text = Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")]
+Place = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
 Mode = Literal["travel_only", "full_package"]
 
 
@@ -21,8 +22,8 @@ class LoginRequest(BaseModel):
 
 class TripPlanRequest(BaseModel):
     user_id: Text = "guest"
-    source: Text
-    destination: Text
+    source: Place
+    destination: Place
     purpose: Text
     budget: str = Field(default="", max_length=40)
     travel_time: str = Field(default="", max_length=80)
@@ -31,7 +32,7 @@ class TripPlanRequest(BaseModel):
 
 
 class RefineResult(BaseModel):
-    intent: Text
+    intent: Literal["office_commute", "business_trip", "job_interview", "leisure_trip"]
     commute_options: str = Field(max_length=16000)
     stay_options: str = Field(max_length=16000)
     attractions: str = Field(max_length=16000)
@@ -47,7 +48,7 @@ class TripRefineRequest(BaseModel):
 
 class FeedbackRequest(BaseModel):
     feedback: str = Field(min_length=1, max_length=600, pattern=r"\S")
-    section: Text = "general"
+    section: Literal["general", "commute_options", "stay_options", "attractions", "final_itinerary"] = "general"
     satisfied: bool = True
 
 

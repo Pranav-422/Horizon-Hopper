@@ -20,7 +20,7 @@ _SECTION_KEYWORDS = {
 def detect_section(feedback_text: str) -> str:
     lower = feedback_text.lower()
     for section, keywords in _SECTION_KEYWORDS.items():
-        if any(keyword in lower for keyword in keywords):
+        if any(re.search(rf"\b{re.escape(keyword)}(?:s|es)?\b", lower) for keyword in keywords):
             return section
     return "final_itinerary"
 

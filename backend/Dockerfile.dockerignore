@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!backend/
+backend/*
+!backend/requirements.txt
+!backend/main.py
+!backend/app/
+!backend/app/**
+!backend/data/
+!backend/data/*.csv
+**/__pycache__
+**/*.pyc
+**/.env*

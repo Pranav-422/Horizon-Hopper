@@ -22,12 +22,13 @@ class TravelState(TypedDict):
 
 
 
-def run_planner(source, destination, purpose, budget, travel_time, preferences, user_id="guest", service_mode="full_package"):
+def run_planner(source, destination, purpose, budget, travel_time, preferences, user_id=None, service_mode="full_package"):
+    """Plan a trip. `user_id` is None for guests (no memory is read or written)."""
     user_input = (
         f"Travel from {source} to {destination}. Purpose: {purpose}. Budget: {budget}. "
         f"Time: {travel_time}. Preferences: {preferences}."
     )
-    memory = load_user_memory(user_id)
+    memory = load_user_memory(user_id) if user_id else {}
     result = run_single_call(
         source=source,
         destination=destination,
@@ -39,8 +40,15 @@ def run_planner(source, destination, purpose, budget, travel_time, preferences, 
         service_mode=service_mode,
     )
 
-    if result.get("final_itinerary"):
-        memory = update_memory(user_input, preferences, result.get("intent", "leisure_trip"), user_id)
+    if result.get("final_itinerary") and user_id:
+        memory = update_memory(
+            trip_summary=f"{source} to {destination} ({purpose})",
+            preferences=preferences,
+            intent=result.get("intent", "leisure_trip"),
+            user_id=user_id,
+            budget=budget,
+            destination=destination,
+        )
 
     result["memory"] = memory
     result["user_input"] = user_input

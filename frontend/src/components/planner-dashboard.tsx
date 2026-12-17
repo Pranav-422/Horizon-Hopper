@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PlannerResponse, ServiceMode } from "@/lib/types";
-import { clearSession, readSession, writeSession, api } from "@/lib/session";
+import { clearSession, readSession, writeSession, api, requestMessage } from "@/lib/session";
 import { stayImage } from "@/lib/stay-images";
 import { TravelMap } from "@/components/travel-map";
 import { SharedHeader } from "@/components/shared-header";
@@ -131,8 +131,8 @@ export function PlannerDashboard() {
           writeSession({ ...session, user: { ...session.user, memory: data.memory } });
         }
         setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth" }), 200);
-      } catch {
-        alert("Could not generate a plan. Check your trip details and try again.");
+      } catch (error) {
+        alert(requestMessage(error, "Could not generate a plan. Check your trip details and try again."));
       } finally {
         setPlanning(false);
       }
@@ -158,8 +158,8 @@ export function PlannerDashboard() {
       }
       setSelectedCommuteIdx(null);
       setFeedbackText("");
-    } catch {
-      alert("Refinement failed.");
+    } catch (error) {
+      alert(requestMessage(error, "Refinement failed."));
     } finally {
       setRefining(false);
     }
@@ -176,8 +176,8 @@ export function PlannerDashboard() {
         });
         if (session) writeSession({ ...session, user: { ...session.user, memory: data.memory } });
         setSatisfied(isSatisfied);
-      } catch {
-        alert("Feedback could not be saved. Try again.");
+      } catch (error) {
+        alert(requestMessage(error, "Feedback could not be saved. Try again."));
       }
     },
     [userId, feedbackText],
