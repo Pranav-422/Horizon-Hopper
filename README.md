@@ -1,67 +1,224 @@
+<div align="center">
+
 # Horizon Hopper
 
-[Try Horizon Hopper](https://horizon-hopper.vercel.app) · [Code review and remaining work](CODE_REVIEW.md)
+**Plan a trip across Tamil Nadu, compare routes, and refine the itinerary in your own words.**
 
-Tamil Nadu trip planner with a Next.js static frontend, a FastAPI backend and bundled CSV data. The production app runs on one origin. No API key is required to try the planner.
+[![CI](https://github.com/Pranav-422/Horizon-Hopper/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Pranav-422/Horizon-Hopper/actions/workflows/ci.yml)
 
-## Start locally
+[**Open the live planner ↗**](https://horizon-hopper.vercel.app) · [Try a trip](#try-a-trip) · [Run locally](#run-locally) · [Explore the API](#explore-the-api) · [Contribute](#contribute)
 
-Use Python 3.12 and Node.js 24. Run these commands from the project root in PowerShell.
+</div>
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
-.\.venv\Scripts\python.exe -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
+Horizon Hopper helps you decide how to get there, where to stay, and what to visit. Pick from **23 destinations** in the web planner and tell it whether you're traveling for leisure, a commute, a meeting, or an interview. You can try the full planning flow as a guest without an account or an API key.
+
+## Try a trip
+
+**Chennai → Madurai** &nbsp;·&nbsp; Leisure &nbsp;·&nbsp; ₹5,000 budget
+
+1. Open the [live demo](https://horizon-hopper.vercel.app) and select **Start planning**.
+2. Under **Full Experience**, select **Plan a full trip**. Choose Chennai as your departure point and Madurai as your destination.
+3. Keep the ₹5,000 budget and select **Generate My Plan**. Open a transport card to see the route on the map.
+4. Enter **Show only buses** under **Feedback & Refine**, then select **Refine My Itinerary**. The transport list narrows to the SETC bus and the itinerary updates with it.
+
+Here's what the bundled data and default planner returned for that trip in v3.1.0.
+
+| Transport | Estimated time | Estimated cost |
+| --- | ---: | ---: |
+| Pandian Express | 8 h 30 min | ₹245 |
+| SETC A/C bus | 10 h 06 min | ₹760 |
+| Self-drive or rental car | 9 h 26 min | ₹6,078 |
+| Cab | 9 h 26 min | ₹7,091 |
+
+The full plan also suggested three stays and five places to visit, including Meenakshi Amman Temple and Thirumalai Nayakkar Palace. For a transport-focused plan, choose **One Day Trip** instead.
+
+> [!NOTE]
+> The budget helps rank stays. Some options can exceed it. Fares, routes, travel times and hotel prices are estimates. Confirm schedules and availability with the operator before you travel.
+
+## How it works
+
+```mermaid
+flowchart TD
+    A["Next.js planner"] -->|"Trip details and guest token"| B["FastAPI"]
+    B --> C["Resolve locations and identify trip purpose"]
+    C --> D["Compare transport"]
+    C --> E["Rank stays for full trips"]
+    C --> F["Find attractions"]
+    G[("Bundled CSV data")] --> D
+    G --> E
+    G --> F
+    D --> H["Build itinerary and map data"]
+    E --> H
+    F --> H
+    H --> I["Route cards, map and itinerary"]
+    I -->|"Refine one section"| B
 ```
 
-In a second terminal, start the frontend.
+- **Location matching** resolves aliases such as `Madras` and `Trichy` to Chennai and Tiruchirappalli. The API rejects unknown places so a plan cannot silently start at the wrong city.
+- **Travel estimates** use the bundled rail schedule when a direct match exists. For roads, the planner estimates distance at 1.2 times the straight-line distance and uses different speeds for city and highway travel.
+- **Maps** use Leaflet and OpenStreetMap tiles. Road geometry comes from OSRM when available. The frontend also has a local rail network and a straight-line fallback.
+- **Refinement** recognizes requests such as “Show only buses” or “Show temple attractions only.” If a filter finds no match, the planner keeps the available suggestions.
+- **Optional Groq support** can help classify the trip, compare transport and write the itinerary. The planner also works with rules and templates. Destinations without local attraction data may use Wikipedia.
+
+### Where to find the code
+
+| Area | Start here |
+| --- | --- |
+| Web interface | [Next.js pages](frontend/src/app) · [Planner dashboard](frontend/src/components/planner-dashboard.tsx) · [Map](frontend/src/components/map-canvas.tsx) |
+| Sessions and API | [Browser session](frontend/src/lib/session.ts) · [FastAPI routes](backend/app/api/routes.py) · [Request models](backend/app/models/schemas.py) |
+| Planning logic | [Trip pipeline](backend/app/agents/single_call_agent.py) · [Feedback filters](backend/app/agents/feedback_agent.py) · [Response formatter](backend/app/services/formatter.py) |
+| Travel data | [153 rail records](backend/data/railway_schedule.csv) · [108 stays](backend/data/stays.csv) · [86 attractions](backend/data/attractions.csv) · [Metro](backend/data/metro_routes.csv) · [Offices](backend/data/offices.csv) |
+
+## Run locally
+
+Use **Python 3.12**, **Node.js 24**, npm and Git. The frontend uses Next.js 15, React 19 and TypeScript. The API runs on FastAPI and Uvicorn.
+
+```sh
+git clone https://github.com/Pranav-422/Horizon-Hopper.git
+cd Horizon-Hopper
+```
+
+### 1. Start the API
+
+**Windows PowerShell**
 
 ```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
+.\.venv\Scripts\python.exe -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload
+```
+
+**macOS or Linux**
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
+.venv/bin/python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload
+```
+
+Check [API health](http://127.0.0.1:8000/api/health) or open the [interactive API docs](http://127.0.0.1:8000/docs).
+
+### 2. Start the web app
+
+In a second terminal, run these commands from the repository root.
+
+```sh
 npm ci --prefix frontend
 npm run dev --prefix frontend
 ```
 
-Open [the local planner](http://localhost:3000), choose **Start planning**, choose a mode and select two cities. The development server forwards API requests to the local backend. Local sign-in is only for existing SQLite accounts. No accounts or password backups ship with this release.
+Open [localhost:3000](http://localhost:3000) and select **Start planning**. The development server forwards requests under `/api` to port 8000. To use a different backend, set `BACKEND_URL` in `frontend/.env.local` and restart the frontend.
 
-## Verify changes
+<details>
+<summary><strong>Run both services with Docker Compose</strong></summary>
 
-```powershell
-Push-Location backend
-..\.venv\Scripts\python.exe -m pytest -q
-Pop-Location
-npm run build --prefix frontend
-npm run typecheck --prefix frontend
-npm audit --prefix frontend
+Create `backend/.env` from [the example](backend/.env.example) if you don't already have one. Set `JWT_SECRET` to a fresh random value of at least 32 characters. You can generate one locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+
+```sh
+docker compose up --build
 ```
 
-Tests use an isolated temporary database and synthetic users. The build writes static files to `frontend/out`. The static files need the Python API for interactive features.
+Open [127.0.0.1:3000](http://127.0.0.1:3000). Nginx serves the static frontend and proxies API calls to FastAPI on the private Compose network. SQLite data lives in the `hh-data` volume. Stop the stack with `docker compose down`.
 
-## Vercel
+</details>
 
-Link the repository root to the intended Vercel project. Use the **Other** framework preset. The root `vercel.json` specifies the frontend commands and API rewrite. Set a different random `JWT_SECRET` of at least 32 characters in each deployed environment before running `vercel deploy --prod`. Configure production and preview secrets separately. Keep all keys outside the repository. The supplied ZIP omits account links and all credentials.
+## Explore the API
 
-Production uses guest sessions. A signed bearer token in session storage carries the latest five trip summaries, three feedback notes and current preferences. This data is readable by the browser. Signing prevents modification and does not encrypt it. Sign-out clears the current tab. Tokens expire after 24 hours and a successful update issues a fresh token. Do not enter sensitive information. Serverless code does not use SQLite. Local development initializes SQLite automatically and uses a temporary signing key unless configured.
+The following Python example uses `httpx`, included in the development requirements. Run it with the virtual environment's Python while the local API is running.
 
-## Limits
+```python
+import httpx
 
-The default planner uses rules, estimates and dated sample datasets. Check availability, fares and schedules independently. Photos illustrate categories. Maps can request external tiles and route geometry, and destinations without CSV attractions may use Wikipedia. Optional Groq calls require a server-side `GROQ_API_KEY` and send trip details to Groq. Add quotas, cost controls and appropriate privacy notices before enabling that feature publicly. Durable accounts need an external database, a migration plan and a private authentication flow.
+with httpx.Client(base_url="http://127.0.0.1:8000/api/", timeout=60) as client:
+    guest = client.post("auth/demo", json={}).raise_for_status().json()
+    client.headers["Authorization"] = f"Bearer {guest['token']}"
 
-## Merged deployment hardening
+    trip = {
+        "source": "Chennai",
+        "destination": "Madurai",
+        "purpose": "Leisure / Tourism",
+        "budget": "5000",
+        "service_mode": "full_package",
+    }
+    plan = client.post("trips/plan", json=trip).raise_for_status().json()
+    for item in plan["sections"]["commute"]["items"]:
+        print(item["mode"], item["duration"], item["price"])
 
-The API rejects unknown places, resolves city aliases and checks session ownership. It limits login and guest creation to 10 combined requests per minute per client IP. Planning and refinement share a separate 10-request limit. These counters apply to a single process, so use a shared gateway limit before enabling paid model calls at scale. A rate-limited client receives HTTP 429 with a retry interval.
+    # Keep the latest token so the next request includes updated guest history.
+    client.headers["Authorization"] = f"Bearer {plan['token']}"
+    changes = {
+        "result": plan["agent_result"],
+        "trip_context": plan["trip_context"],
+        "service_mode": plan["service_mode"],
+        "feedback": "Show only buses",
+    }
+    revised = client.post("trips/refine", json=changes).raise_for_status().json()
+    print(revised["sections"]["itinerary"])
+```
 
-Travel times are estimates. Road distance uses 1.2 times straight-line distance. The duration model assumes 20 km/h for the first 30 km and 60 km/h for the rest. Verify routes independently.
+<details>
+<summary><strong>Endpoints and error responses</strong></summary>
 
-### Optional Docker deployment
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | Check the running API version |
+| POST | `/api/auth/demo` | Start a guest session |
+| POST | `/api/auth/login` | Sign in to an existing database account on a stateful backend |
+| GET | `/api/auth/me` | Read the current profile |
+| POST | `/api/trips/plan` | Generate a `full_package` or `travel_only` plan |
+| POST | `/api/trips/refine` | Revise a previous plan with feedback |
+| GET, PATCH | `/api/users/{user_id}/memory` | Read or change your preferences |
+| POST | `/api/users/{user_id}/feedback` | Save a feedback note |
 
-Copy the backend example to a new local file at `backend/.env`, set a fresh random `JWT_SECRET` and run `docker compose up --build` from the repository root. Open [the local site](http://127.0.0.1:3000). Nginx serves the same static export and forwards API requests to FastAPI. Keep its backend port private. The Docker stack is independent of the hosted Vercel site.
+Use the bearer token for profile, trip and memory requests. Use the ID returned in `guest["user"]["id"]` for user-specific paths. Keep the newest token whenever a response includes one.
 
-The development seed script only creates missing accounts with passwords supplied via `DEMO_PASSWORD_ARJUN`, `DEMO_PASSWORD_PRIYA` or `DEMO_PASSWORD_VIKRAM`. It refuses to run in production. The public UI uses guest sessions.
+- **401** — Start a new session if your token is missing or expired.
+- **403** — Check that the requested profile belongs to the current session. Account login is disabled on Vercel.
+- **422** — Check the city, service mode and input lengths.
+- **429** — Wait for the number of seconds in the `Retry-After` header before retrying.
 
-### Continuous integration
+</details>
 
-Pull requests and pushes to main run Python tests, frontend type checks, build, npm audit, a source-tree secret scan and a Compose smoke test. The scan covers the current checkout. Always revoke previously exposed credentials even after removing them from tracked files.
+## Configuration and privacy
 
-## Project materials
+Local development works without an environment file. If you need custom settings, start with [`backend/.env.example`](backend/.env.example). Keep real keys in a private environment file or your deployment settings.
 
-The original design mockups, download utilities and May 2026 report are kept for reference. The report describes an earlier architecture. Use this README for the current configuration. The optional download and report tools require Requests and python-docx respectively. They are excluded from the Vercel deployment.
+| Variable | Default behavior |
+| --- | --- |
+| `JWT_SECRET` | Local development generates a temporary signing key. Production requires a private random value of at least 32 characters. |
+| `GROQ_API_KEY` | Optional. Enabling it sends trip details to Groq for model-assisted planning. |
+| `LLM_TIMEOUT_SECONDS` | 8 seconds per model request |
+| `CORS_ORIGINS` | Empty for same-origin use. Specify allowed origins as a comma-separated list for direct cross-origin requests. |
+| `RATE_LIMIT_LOGIN_PER_MIN` | 10 combined guest creation and login requests per IP, per process |
+| `RATE_LIMIT_PLAN_PER_MIN` | 10 combined planning and refinement requests per IP, per process |
+
+**Guest sessions** keep the latest five trip summaries, three feedback notes and current preferences in a signed token stored in the browser tab. The token is readable by the browser and expires after 24 hours. Updates can issue a fresh token. Sign out to clear the tab's session. Avoid entering sensitive details.
+
+**Local accounts** use SQLite. The optional [seed script](backend/scripts/seed_demo_users.py) creates only development users with explicitly supplied passwords. The public Vercel deployment uses stateless guest sessions.
+
+## Deploy on Vercel
+
+1. Import the repository **root** and choose the **Other** framework preset. The [Vercel configuration](vercel.json) builds the frontend and routes `/api/*` to the [Python entry point](api/index.py).
+2. Set a distinct `JWT_SECRET` for each environment you deploy. Add `GROQ_API_KEY` only if you want model-assisted planning.
+3. Deploy and check `/api/health`. Start a guest session and run the [sample trip](#try-a-trip) to verify the frontend and API together.
+
+The frontend build produces `frontend/out`. Publishing that directory alone leaves the planner without its Python API. For multiple instances, use a shared rate limiter and spending controls before enabling paid model calls.
+
+## Contribute
+
+Found a route with a missing train or a city alias that doesn't resolve? Include the source, destination, travel mode and expected result in an [issue](https://github.com/Pranav-422/Horizon-Hopper/issues). For data corrections, include a source and the date you checked it.
+
+For code changes, create a branch from `main`, add a regression test where relevant, and run these checks from the repository root with the virtual environment active.
+
+```sh
+cd backend
+python -m pytest -q
+cd ..
+npm run typecheck --prefix frontend
+npm run build --prefix frontend
+npm audit --prefix frontend --omit=dev --audit-level=high
+```
+
+Open a pull request against `main` with a short description of the change and how you tested it. The [CI workflow](.github/workflows/ci.yml) runs backend tests, frontend checks, a secret scan and a Docker Compose smoke test.
+
+[Meet the contributors](https://github.com/Pranav-422/Horizon-Hopper/graphs/contributors) · [See the code review](CODE_REVIEW.md) · [Open Horizon Hopper](https://horizon-hopper.vercel.app)
